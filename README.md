@@ -59,6 +59,17 @@ Alunos, cobrança, agenda e financeiro, para o personal não precisar de planilh
 - Regra do vencimento: último pagamento (até hoje) + dias do plano; "vence em breve" nos 5 dias antes. Pagamento com data no futuro não é aceito.
 - Permissões: o personal com vínculo ativo (ou o admin) cuida do plano, dos pagamentos e dos horários do aluno; gastos e ajustes são só do admin; o nutricionista não vê a cobrança. Tabelas: `billing_settings`, `billing_plans`, `student_billing`, `payments`, `expenses`, `schedule_slots`, `slot_exceptions`, `extra_sessions`.
 
+## Modelos de treino
+
+Treinos prontos para o personal não montar do zero.
+
+- Na tela de treino do aluno: **Começar de um modelo pronto** (ou **Trocar por um modelo** depois). A lista mostra no topo os que **combinam** com a anamnese (objetivo, nível, dias por semana e local) e o resto abaixo, com filtro **Eu Fitness / Da assessoria** e busca.
+- **Usar este modelo** copia o treino para o rascunho; o aluno só recebe depois de **Aprovar e enviar**, como sempre. Marcado **Pedir à IA para adaptar**, o agente ajusta o modelo à anamnese (dores, tempo, nível) e mantém a estrutura.
+- **Salvar como modelo** guarda o treino atual para a assessoria usar com outros alunos (sem os avisos para o profissional). Quem criou (ou o admin) pode apagar.
+- O rascunho mostra **Do modelo …**; montar do zero com o agente tira essa marca.
+- Os 8 modelos da plataforma são criados pela migração (gerada por `scripts/modelos_iniciais.py`). Os exercícios são ligados ao catálogo pelo nome quando o modelo é usado.
+- Permissões: modelos da plataforma, todos os profissionais veem e só o dono da plataforma cria; modelos da assessoria, só os profissionais dela veem. Usar um modelo passa por `apply_template`, que confere se a pessoa pode montar o treino daquele aluno. Tabela: `plan_templates`; coluna nova `plans.template_id`.
+
 ## Dono da plataforma
 
 - Quem está na tabela `platform_admins` (por e-mail) vê o painel `/admin` com todas as assessorias e pessoas. Por enquanto é só leitura.

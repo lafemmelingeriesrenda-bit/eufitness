@@ -20,13 +20,22 @@ const orgId = me.value!.current!.organization_id
 const { data, refresh } = await useAsyncData(`plano-${studentId}-${kind}`, async () => {
   const [profile, anamnese, plan, canManage] = await Promise.all([
     supabase.from('profiles').select('full_name').eq('id', studentId).maybeSingle(),
-    supabase.from('anamneses').select('submitted_at').eq('student_id', studentId).maybeSingle(),
+    supabase.from('anamneses').select('submitted_at, goal, experience, training_days, training_place').eq('student_id', studentId).maybeSingle(),
     supabase.from('plans').select('*').eq('student_id', studentId).eq('kind', kind).maybeSingle(),
     supabase.rpc('can_manage_plan', { org: orgId, student: studentId, k: kind }),
   ])
+  const a = anamnese.data
+  // De qual modelo o rascunho veio (o nome pode ter mudado ou o modelo ter sido apagado).
+  const modelo = plan.data?.template_id
+    ? (await supabase.from('plan_templates').select('name').eq('id', plan.data.template_id).maybeSingle()).data
+    : null
   return {
     name: profile.data?.full_name ?? '',
-    anamneseSent: !!anamnese.data?.submitted_at,
+    anamneseSent: !!a?.submitted_at,
+    perfil: a?.submitted_at
+      ? { goal: a.goal, experience: a.experience, training_days: a.training_days, training_place: a.training_place } as PerfilAluno
+      : null,
+    modeloNome: modelo?.name ?? null,
     plan: plan.data,
     canManage: canManage.data === true,
   }
@@ -91,6 +100,41 @@ async function generate(op: 'criar' | 'atualizar' = 'criar') {
     error.value = err.data?.statusMessage || err.data?.message || err.statusMessage || 'Não deu para gerar agora. Tente de novo.'
   } finally {
     generating.value = false
+  }
+}
+
+// Modelos de treino prontos (só treino).
+const usaModelos = kind === 'treino'
+const mostrarModelos = ref(false)
+const mostrarSalvarModelo = ref(false)
+const catalogo = useCatalogo(orgId)
+
+/**
+ * Copia o modelo para o rascunho (no banco, pela RPC), liga os exercícios ao
+ * catálogo pelo nome e, se pedido, chama a IA para adaptar à anamnese.
+ */
+async function usarModelo(m: Modelo, adaptar: boolean) {
+  mostrarModelos.value = false
+  error.value = ''
+  notice.value = ''
+  busy.value = true
+  const { data: content, error: e } = await supabase.rpc('apply_template', { template: m.id, student: studentId })
+  busy.value = false
+  if (e || !content) {
+    error.value = e ? friendlyError(e) : 'Não deu para usar o modelo. Tente de novo.'
+    return
+  }
+  const itens = await catalogo.load().catch(() => [])
+  draft.value = ligarAoCatalogo(clone(content as unknown as Treino), itens ?? [])
+  saved.value = JSON.stringify(content)
+  await refresh()
+  // Grava os ids do catálogo encontrados (o rascunho muda só se algum bateu).
+  if (dirty.value && !(await save())) return
+  if (adaptar && data.value?.anamneseSent) {
+    extra.value = pedidoAdaptarModelo(m.name, firstName.value)
+    await generate('atualizar')
+  } else {
+    notice.value = `Modelo "${m.name}" aplicado. Ajuste o que precisar e aprove.`
   }
 }
 
@@ -191,7 +235,10 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
         <div v-if="!data.anamneseSent && !draft" class="flex flex-col gap-2 rounded-[20px] border border-dashed border-line p-5 text-center">
           <p class="font-semibold">Falta a anamnese</p>
           <p class="text-sm text-muted">O agente precisa das respostas de {{ firstName }} para montar o plano. Você ainda pode montar à mão.</p>
-          <button type="button" class="btn-ghost self-center" @click="startBlank">Montar à mão</button>
+          <div class="flex flex-wrap justify-center gap-2">
+            <button v-if="usaModelos" type="button" class="btn-ghost" @click="mostrarModelos = true">Usar um modelo</button>
+            <button type="button" class="btn-ghost" @click="startBlank">Montar à mão</button>
+          </div>
         </div>
 
         <section v-else-if="!draft || generating" class="flex flex-col gap-4 rounded-[26px] border border-violet-line bg-violet-deep p-5">
@@ -218,6 +265,9 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
             <button type="button" class="btn-primary" @click="generate('criar')">
               <AppIcon name="sparkle" /> Gerar rascunho
             </button>
+            <button v-if="usaModelos" type="button" class="btn-ghost justify-center" :disabled="busy" @click="mostrarModelos = true">
+              Começar de um modelo pronto
+            </button>
             <button type="button" class="self-center py-1 text-sm text-muted underline-offset-4 hover:underline" @click="startBlank">
               Prefiro montar à mão
             </button>
@@ -228,6 +278,9 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span v-if="data.plan?.draft_by_agent" class="flex items-center gap-1 rounded-full bg-violet-deep px-2.5 py-1 font-semibold text-violet-soft">
               <AppIcon name="sparkle" :size="12" /> Rascunho do agente
+            </span>
+            <span v-if="data.modeloNome" class="rounded-full border border-line px-2.5 py-1 font-semibold text-muted">
+              Do modelo {{ data.modeloNome }}
             </span>
             <span v-if="data.plan?.published_at" class="rounded-full bg-[rgba(198,244,50,0.14)] px-2.5 py-1 font-semibold text-lime">
               Enviado em {{ new Date(data.plan.published_at).toLocaleDateString('pt-BR') }}
@@ -280,6 +333,11 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
 
           <EditorTreino v-if="kind === 'treino'" v-model="treinoDraft" />
           <EditorDieta v-else v-model="dietaDraft" />
+
+          <div v-if="usaModelos" class="flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm">
+            <button type="button" class="py-1 text-muted underline-offset-4 hover:underline" @click="mostrarModelos = true">Trocar por um modelo</button>
+            <button type="button" class="py-1 text-muted underline-offset-4 hover:underline" @click="mostrarSalvarModelo = true">Salvar como modelo</button>
+          </div>
         </template>
       </template>
     </main>
@@ -296,5 +354,23 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
       <p class="text-center text-xs text-faint">Ao aprovar, você assina este plano como {{ owner }} de {{ firstName }}.</p>
     </footer>
     <p v-else-if="error" class="px-5 pb-6 text-sm text-danger" role="alert">{{ error }}</p>
+
+    <ModeloSheet
+      v-if="mostrarModelos"
+      :organization-id="orgId"
+      :perfil="data?.perfil ?? null"
+      :primeiro-nome="firstName"
+      :substitui="!!draft"
+      @close="mostrarModelos = false"
+      @usar="usarModelo"
+    />
+    <SalvarModeloSheet
+      v-if="mostrarSalvarModelo && draft"
+      :organization-id="orgId"
+      :treino="draft as Treino"
+      :perfil="data?.perfil ?? null"
+      :nome-sugerido="data?.modeloNome ? `${data.modeloNome} (adaptado)` : `Treino de ${firstName}`"
+      @close="mostrarSalvarModelo = false"
+    />
   </div>
 </template>

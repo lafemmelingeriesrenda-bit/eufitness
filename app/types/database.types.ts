@@ -447,6 +447,45 @@ export type Database = {
         }
         Relationships: []
       }
+      plan_templates: {
+        Row: {
+          id: string
+          organization_id: string | null
+          kind: PlanKindDb
+          name: string
+          description: string | null
+          goal: AnamneseAnswers['goal']
+          experience: AnamneseAnswers['experience']
+          days_per_week: number | null
+          place: AnamneseAnswers['training_place']
+          content: Json
+          times_used: number
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string | null
+          kind?: PlanKindDb
+          name: string
+          description?: string | null
+          goal?: AnamneseAnswers['goal']
+          experience?: AnamneseAnswers['experience']
+          days_per_week?: number | null
+          place?: AnamneseAnswers['training_place']
+          content: Json
+        }
+        Update: {
+          name?: string
+          description?: string | null
+          goal?: AnamneseAnswers['goal']
+          experience?: AnamneseAnswers['experience']
+          days_per_week?: number | null
+          place?: AnamneseAnswers['training_place']
+          content?: Json
+        }
+        Relationships: []
+      }
       plans: {
         Row: {
           student_id: string
@@ -459,6 +498,7 @@ export type Database = {
           published: Json | null
           published_at: string | null
           published_by: string | null
+          template_id: string | null
           created_at: string
         }
         Insert: {
@@ -469,12 +509,14 @@ export type Database = {
           draft_by_agent?: boolean
           draft_updated_at?: string | null
           draft_updated_by?: string | null
+          template_id?: string | null
         }
         Update: {
           draft?: Json | null
           draft_by_agent?: boolean
           draft_updated_at?: string | null
           draft_updated_by?: string | null
+          template_id?: string | null
         }
         Relationships: [
           {
@@ -552,6 +594,14 @@ export type Database = {
       }
       can_instruct: {
         Args: { k: PlanKindDb }
+        Returns: boolean
+      }
+      apply_template: {
+        Args: { template: string; student: string }
+        Returns: Json
+      }
+      can_author_template: {
+        Args: { org: string; k: PlanKindDb }
         Returns: boolean
       }
       approve_plan: {

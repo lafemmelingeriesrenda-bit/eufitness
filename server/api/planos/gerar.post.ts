@@ -96,6 +96,8 @@ export default defineEventHandler(async (event) => {
     draft_by_agent: true,
     draft_updated_at: new Date().toISOString(),
     draft_updated_by: user.sub,
+    // Montar do zero deixa de ser "a partir do modelo"; ajustar mantém a origem.
+    ...(parsed.data.operacao === 'criar' ? { template_id: null } : {}),
   }
   const { data: existing } = await supabase.from('plans').select('student_id').eq('student_id', studentId).eq('kind', kind).maybeSingle()
   const { error } = existing
