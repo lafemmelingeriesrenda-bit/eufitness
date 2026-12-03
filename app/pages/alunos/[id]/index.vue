@@ -15,7 +15,7 @@ const { data } = await useAsyncData(`ficha-${studentId}`, async () => {
   const [profile, anamnese, plans, logs] = await Promise.all([
     supabase.from('profiles').select('full_name, phone').eq('id', studentId).maybeSingle(),
     supabase.from('anamneses').select('*').eq('student_id', studentId).maybeSingle(),
-    supabase.from('plans').select('kind, draft_by_agent, draft_updated_at, published_at').eq('student_id', studentId),
+    supabase.from('plans').select('kind, draft_by_agent, draft_updated_at, published_at, starts_on, review_on').eq('student_id', studentId),
     supabase.from('workout_logs').select('id, day_name, exercises, started_at, finished_at, feeling')
       .eq('student_id', studentId).not('finished_at', 'is', null)
       .order('started_at', { ascending: false }).limit(8),
@@ -46,6 +46,11 @@ function planStatus(kind: PlanKind) {
   const pending = !p.published_at || p.draft_updated_at > p.published_at
   if (!p.published_at) return { text: p.draft_by_agent ? 'Rascunho do agente' : 'Rascunho', cls: 'bg-[rgba(255,138,61,0.16)] text-[#FFB98A]' }
   if (pending) return { text: 'Alterações não enviadas', cls: 'bg-[rgba(255,138,61,0.16)] text-[#FFB98A]' }
+  // Treino com data de revisão: o selo mostra a revisão ("Revisar hoje", "Em dia").
+  if (kind === 'treino' && p.review_on) {
+    const s = situacaoTreino(p)
+    return { text: s.key === 'ok' ? s.detalhe : s.selo, cls: SELO_SITUACAO[s.key] }
+  }
   return { text: `Enviado em ${new Date(p.published_at).toLocaleDateString('pt-BR')}`, cls: 'bg-[rgba(198,244,50,0.14)] text-lime' }
 }
 const age = computed(() => ageFrom(a.value?.birth_date ?? null))

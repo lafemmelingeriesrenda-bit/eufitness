@@ -29,6 +29,12 @@ const { data, refresh } = await useAsyncData(`plano-${studentId}-${kind}`, async
   const modelo = plan.data?.template_id
     ? (await supabase.from('plan_templates').select('name').eq('id', plan.data.template_id).maybeSingle()).data
     : null
+  // Treinos concluídos desde o início do treino aprovado (para o resumo da revisão).
+  const logsCiclo = kind === 'treino' && plan.data?.published && plan.data.starts_on
+    ? (await supabase.from('workout_logs').select('exercises, started_at')
+        .eq('student_id', studentId).not('finished_at', 'is', null)
+        .gte('started_at', plan.data.starts_on).order('started_at')).data ?? []
+    : []
   return {
     name: profile.data?.full_name ?? '',
     anamneseSent: !!a?.submitted_at,
@@ -37,9 +43,59 @@ const { data, refresh } = await useAsyncData(`plano-${studentId}-${kind}`, async
       : null,
     modeloNome: modelo?.name ?? null,
     plan: plan.data,
+    logsCiclo: logsCiclo as unknown as { exercises: ExercicioFeito[]; started_at: string }[],
     canManage: canManage.data === true,
   }
 })
+
+// Revisão do treino aprovado: validade, resumo do ciclo e adiar.
+const hoje = hojeIso()
+const revisao = computed(() => (kind === 'treino' && data.value?.plan?.published_at ? situacaoTreino(data.value.plan, hoje) : null))
+const semanasCiclo = computed(() => semanasDoPlano(data.value?.plan?.starts_on ?? null, data.value?.plan?.review_on ?? null, hoje))
+const resumo = computed(() => {
+  const p = data.value?.plan
+  if (!revisao.value || !p?.starts_on || !semanasCiclo.value?.comecou) return null
+  const dias = (p.published as unknown as Treino | null)?.dias.length ?? 0
+  // Proporcional aos dias que passaram (no 2º dia de um ABC, espera ~1 treino, não 3).
+  const semanasPassadas = Math.min(semanasCiclo.value.total, diferencaDias(hoje, p.starts_on) / 7)
+  return resumoCiclo(data.value!.logsCiclo, dias, semanasPassadas)
+})
+const mostrarAprovar = ref(false)
+const { mostrar: avisar } = useAviso()
+
+async function mudarRevisao(nova: string | null) {
+  const { error: e } = await supabase.from('plans').update({ review_on: nova }).eq('student_id', studentId).eq('kind', kind)
+  if (e) throw e
+  await refresh()
+}
+
+async function adiarRevisao() {
+  const antes = data.value?.plan?.review_on
+  if (!antes) return
+  const nova = somaDias(antes, 7)
+  try {
+    await mudarRevisao(nova)
+    avisar(`Revisão passou para ${dataCurta(nova)}`, () => mudarRevisao(antes))
+  } catch (e) {
+    avisar(friendlyError(e))
+  }
+}
+
+/** Pede à IA o treino novo, com o resumo do ciclo no pedido. */
+async function prepararTreinoNovo() {
+  extra.value = pedidoRevisao(firstName.value, semanasEntre(data.value?.plan?.starts_on, data.value?.plan?.review_on), resumo.value)
+  await generate('atualizar')
+}
+
+/** Leva ao "Pedir à IA" com o pedido da revisão escrito, para o personal ajustar antes. */
+function revisarAgora() {
+  extra.value = pedidoRevisao(firstName.value, semanasEntre(data.value?.plan?.starts_on, data.value?.plan?.review_on), resumo.value)
+  nextTick(() => {
+    const el = document.getElementById('pedido-ia') as HTMLTextAreaElement | null
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el?.focus({ preventScroll: true })
+  })
+}
 
 const schema = kind === 'treino' ? treinoSchema : dietaSchema
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -184,17 +240,29 @@ async function save() {
   return true
 }
 
-async function approve() {
-  if (!(await save())) return
+/** Treino: antes de aprovar, escolhe início e revisão. Dieta: aprova direto. */
+function pedirAprovacao() {
+  if (kind !== 'treino') return approve()
+  error.value = ''
+  if (!cleaned()) return
+  mostrarAprovar.value = true
+}
+
+async function approve(inicio?: string, revisaoEm?: string) {
+  if (!(await save())) {
+    mostrarAprovar.value = false
+    return
+  }
   busy.value = true
-  const { error: e } = await supabase.rpc('approve_plan', { student: studentId, k: kind })
+  const { error: e } = await supabase.rpc('approve_plan', { student: studentId, k: kind, ...(revisaoEm ? { starts: inicio, review: revisaoEm } : {}) })
   busy.value = false
+  mostrarAprovar.value = false
   if (e) {
     error.value = friendlyError(e)
     return
   }
   await refresh()
-  notice.value = `Enviado! ${firstName.value} já pode ver o ${kind === 'treino' ? 'treino' : 'plano alimentar'} no app.`
+  notice.value = `Enviado! ${firstName.value} já pode ver o ${kind === 'treino' ? 'treino' : 'plano alimentar'} no app.${revisaoEm ? ` Revisão em ${dataCurta(revisaoEm)}.` : ''}`
 }
 
 onBeforeRouteLeave(() => {
@@ -218,6 +286,50 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
           <h1 class="font-display text-xl font-semibold">{{ planLabel[kind] }}</h1>
         </div>
       </div>
+
+      <!-- Validade do treino aprovado e o que fazer na revisão. -->
+      <section
+        v-if="revisao && !generating"
+        class="flex flex-col gap-3 rounded-[22px] border bg-card p-4"
+        :class="revisao.aRevisar ? 'border-[rgba(255,138,61,0.45)]' : 'border-line'"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex min-w-0 flex-col gap-0.5">
+            <span class="text-[15px] font-bold">Treino atual</span>
+            <span class="text-xs text-muted">Enviado em {{ new Date(data!.plan!.published_at!).toLocaleDateString('pt-BR') }}</span>
+          </div>
+          <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-bold" :class="SELO_SITUACAO[revisao.key]">{{ revisao.selo }}</span>
+        </div>
+        <SemanasTreino :starts-on="data!.plan!.starts_on" :review-on="data!.plan!.review_on" :cor="revisao.aRevisar ? '#FF8A3D' : '#C6F432'" />
+        <p class="text-sm font-semibold" :style="{ color: COR_SITUACAO[revisao.key] }">{{ revisao.detalhe }}</p>
+        <p v-if="!data!.plan!.review_on" class="text-xs text-muted">Na próxima aprovação você escolhe quando revisar.</p>
+
+        <div v-if="resumo" class="grid grid-cols-3 gap-2">
+          <div class="flex flex-col gap-0.5 rounded-[14px] bg-ink p-2.5">
+            <span class="font-display text-base font-bold">{{ resumo.feitos }}/{{ Math.max(resumo.esperados, resumo.feitos) }}</span>
+            <span class="text-[11px] text-muted">treinos feitos</span>
+          </div>
+          <div class="flex flex-col gap-0.5 rounded-[14px] bg-ink p-2.5">
+            <span class="font-display text-base font-bold text-lime">{{ resumo.subiram.length }}</span>
+            <span class="text-[11px] text-muted">cargas subiram</span>
+          </div>
+          <div class="flex flex-col gap-0.5 rounded-[14px] bg-ink p-2.5">
+            <span class="font-display text-base font-bold" :class="resumo.parados.length ? 'text-orange' : ''">{{ resumo.parados.length }}</span>
+            <span class="text-[11px] text-muted">{{ resumo.parados.length === 1 ? 'carga parada' : 'cargas paradas' }}</span>
+          </div>
+        </div>
+        <p v-if="resumo?.parados.length" class="text-xs text-muted">Parada: {{ resumo.parados.join(', ') }}.</p>
+
+        <div v-if="data?.canManage && data.plan?.review_on" class="flex flex-wrap gap-2">
+          <button type="button" class="btn-ghost min-h-10" @click="adiarRevisao">Mais 1 semana</button>
+          <template v-if="data.anamneseSent">
+            <button v-if="revisao.aRevisar" type="button" class="flex min-h-10 items-center gap-1.5 rounded-full bg-violet px-3.5 text-sm font-extrabold text-ink" @click="prepararTreinoNovo">
+              <AppIcon name="sparkle" :size="16" /> Preparar treino novo
+            </button>
+            <button type="button" class="min-h-10 px-1 text-sm text-muted underline-offset-4 hover:underline" @click="revisarAgora">Revisar agora</button>
+          </template>
+        </div>
+      </section>
 
       <!-- Quem não aprova este plano só lê. -->
       <template v-if="!data?.canManage">
@@ -347,7 +459,7 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
       <p v-if="notice" class="text-sm text-lime" role="status">{{ notice }}</p>
       <div class="grid grid-cols-[auto_1fr] gap-2">
         <button type="button" class="btn-ghost h-[58px] rounded-[18px] px-5" :disabled="busy || !dirty" @click="save">Salvar</button>
-        <button type="button" class="btn-primary" :disabled="busy || !pendingApproval" @click="approve">
+        <button type="button" class="btn-primary" :disabled="busy || !pendingApproval" @click="pedirAprovacao">
           <AppIcon name="check" /> {{ busy ? 'Enviando…' : `Aprovar e enviar` }}
         </button>
       </div>
@@ -363,6 +475,14 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
       :substitui="!!draft"
       @close="mostrarModelos = false"
       @usar="usarModelo"
+    />
+    <AprovarTreinoSheet
+      v-if="mostrarAprovar"
+      :primeiro-nome="firstName"
+      :semanas-anteriores="semanasEntre(data?.plan?.starts_on, data?.plan?.review_on)"
+      :enviando="busy"
+      @close="mostrarAprovar = false"
+      @aprovar="approve"
     />
     <SalvarModeloSheet
       v-if="mostrarSalvarModelo && draft"

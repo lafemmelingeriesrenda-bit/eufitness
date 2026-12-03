@@ -19,7 +19,7 @@ Resumo do que foi decidido e analisado nas conversas do claude.ai (Projeto "Eu F
 
 ## Ideias que faltam (do Ficha Digital), em ordem
 
-1. **Revisão do treino:** data de início e "revisar em X semanas" no plano aprovado; aviso "Revisar" no painel junto de "Cobrar hoje".
+1. ~~**Revisão do treino:** data de início e "revisar em X semanas" no plano aprovado; aviso "Revisar" no painel junto de "Cobrar hoje".~~ Feito no branch `revisao-do-treino` (04/12).
 2. **Restrições em destaque para o aluno** no topo do treino ("Atenção: dor no joelho"), vindas da anamnese.
 3. **Copiar o treino atual** como ponto de partida de um novo.
 4. **PDF do treino com a marca do personal:** logo, nome, CREF, contato, tabela por treino com coluna de carga em branco, orientações, QR code que abre o app, assinatura.

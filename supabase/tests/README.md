@@ -11,4 +11,8 @@ for f in supabase/migrations/*.sql; do $P -v ON_ERROR_STOP=1 -d teste -f "$f" ||
 $P -d teste -f supabase/tests/modelos_de_treino.sql
 ```
 
+Cada arquivo de teste cria os próprios usuários: rode cada um num banco recém-criado (`drop database` / `create database` antes). Testes: `gestao.sql`, `modelos_de_treino.sql`, `revisao_do_treino.sql`.
+
+Sem Postgres instalado, dá para usar o PGlite (Postgres que roda no Node): `npm install @electric-sql/pglite` numa pasta fora do projeto e um script que rode `00_stub.sql`, as migrações em ordem e o teste, imitando `\echo`, `\gset` e `:'var'`.
+
 Usuários dos testes: P = personal da Assessoria P, N = nutri de P, A1 e A2 = alunos de P, Q = personal da Assessoria Q, B1 = aluna de Q.

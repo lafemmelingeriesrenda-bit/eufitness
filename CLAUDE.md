@@ -36,11 +36,12 @@ Nuxt 4 + Vue + Tailwind 4 + TypeScript (PWA), Supabase (Postgres, Auth, RLS), Cl
 
 ## Módulos prontos
 
-Fase 1 perfis e convites; anamnese; planos com o agente; catálogo de exercícios; instruções do agente; treino em andamento (modo foco); painel do dono da plataforma (`/admin`); Gestão do personal (PR #14: cobrança, agenda, financeiro). Detalhes no `README.md`.
+Fase 1 perfis e convites; anamnese; planos com o agente; catálogo de exercícios; instruções do agente; treino em andamento (modo foco); painel do dono da plataforma (`/admin`); Gestão do personal (PR #14: cobrança, agenda, financeiro); modelos de treino (PR #15). Detalhes no `README.md`.
 
 ## Em andamento
 
-- **Modelos de treino** (branch `modelos-de-treino`): tabela `plan_templates` com 8 modelos da plataforma, `plans.template_id`, RPC `apply_template`, telas `ModeloSheet` e `SalvarModeloSheet` na página `app/pages/alunos/[id]/[kind].vue`. RLS testada localmente. Falta: o usuário rodar `supabase/migrations/20261203010000_modelos_de_treino.sql` no SQL Editor, abrir o PR, fazer merge e testar logado. Ainda não passou por `npm run typecheck`; rode antes de abrir o PR.
+- **Revisão do treino** (branch `revisao-do-treino`): `plans.starts_on` e `plans.review_on`, `approve_plan` com datas opcionais, janela `AprovarTreinoSheet`, barra `SemanasTreino`, regras em `shared/utils/revisao.ts`, bloco "Revisar treino" no painel. Telas aprovadas no canvas "Eu Fitness — Revisão do treino". RLS testada (`supabase/tests/revisao_do_treino.sql`). Falta: o usuário rodar `supabase/migrations/20261204000000_revisao_do_treino.sql` no SQL Editor **antes do merge** (o app novo chama `approve_plan` com datas), fazer merge e testar logado.
+- Modelos de treino (PR #15) foi publicado em 03/12; ainda não foi testado logado.
 
 ## Pendências conhecidas
 

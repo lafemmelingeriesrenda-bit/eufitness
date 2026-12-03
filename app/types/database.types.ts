@@ -499,6 +499,10 @@ export type Database = {
           published_at: string | null
           published_by: string | null
           template_id: string | null
+          /** Início do plano aprovado ('AAAA-MM-DD'). */
+          starts_on: string | null
+          /** Quando revisar o plano aprovado ('AAAA-MM-DD'). */
+          review_on: string | null
           created_at: string
         }
         Insert: {
@@ -517,6 +521,7 @@ export type Database = {
           draft_updated_at?: string | null
           draft_updated_by?: string | null
           template_id?: string | null
+          review_on?: string | null
         }
         Relationships: [
           {
@@ -605,12 +610,12 @@ export type Database = {
         Returns: boolean
       }
       approve_plan: {
-        Args: { student: string; k: PlanKindDb }
+        Args: { student: string; k: PlanKindDb; starts?: string; review?: string }
         Returns: string
       }
       my_plans: {
         Args: Record<string, never>
-        Returns: { kind: PlanKindDb; content: Json; published_at: string; published_by_name: string | null }[]
+        Returns: { kind: PlanKindDb; content: Json; published_at: string; published_by_name: string | null; starts_on: string | null; review_on: string | null }[]
       }
       is_platform_admin: {
         Args: Record<string, never>
