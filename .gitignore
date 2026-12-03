@@ -9,3 +9,6 @@ dist
 !.env.example
 *.log
 .DS_Store
+
+# Material privado (análises, telas, vídeos): fica só no computador
+contexto-privado/
