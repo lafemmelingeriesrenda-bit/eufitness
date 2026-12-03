@@ -61,6 +61,48 @@ const proximaAula = computed(() => aulasHoje.value.find((a) => !a.desmarcada && 
 
 const pagando = ref<ReturnType<typeof alunoCobranca> | null>(null)
 
+// Revisão do treino: quem passou da data, revisa nos próximos dias ou ainda não tem treino.
+const { data: treinos, refresh: refreshTreinos } = await useAsyncData('painel-treinos', async () => {
+  const { data } = await supabase
+    .from('plans').select('student_id, published_at, starts_on, review_on')
+    .eq('organization_id', orgId.value).eq('kind', 'treino')
+  return data ?? []
+})
+const treinoDe = (id: string) => situacaoTreino(treinos.value?.find((p) => p.student_id === id), hoje)
+const anamnesePronta = (id: string) => !!data.value?.anamneses.find((x) => x.student_id === id)?.submitted_at
+const aRevisar = computed(() => ativosCobranca.value
+  .map((a) => ({ id: a.id, nome: a.nome, s: treinoDe(a.id) }))
+  .filter((x) => x.s.aRevisar)
+  .sort((x, y) => (x.s.dias ?? 0) - (y.s.dias ?? 0)))
+const semTreino = computed(() => ativosCobranca.value
+  .filter((a) => anamnesePronta(a.id) && !treinos.value?.some((p) => p.student_id === a.id && p.published_at))
+  .map((a) => ({ id: a.id, nome: a.nome })))
+
+async function mudarRevisao(studentId: string, nova: string) {
+  const { error } = await supabase.from('plans').update({ review_on: nova }).eq('student_id', studentId).eq('kind', 'treino')
+  if (error) throw error
+  await refreshTreinos()
+}
+
+async function adiarRevisao(studentId: string, nome: string) {
+  const antes = treinos.value?.find((p) => p.student_id === studentId)?.review_on
+  if (!antes) return
+  const nova = somaDias(antes, 7)
+  try {
+    await mudarRevisao(studentId, nova)
+    mostrar(`Revisão de ${firstName(nome)} passou para ${dataCurta(nova)}`, () => mudarRevisao(studentId, antes))
+  } catch (e) {
+    mostrar(friendlyError(e))
+  }
+}
+
+/** Selo do aluno na lista: anamnese enquanto não responde; depois, a situação do treino. */
+function seloAluno(studentId: string) {
+  if (!anamnesePronta(studentId)) return anamneseTag(studentId)
+  const s = treinoDe(studentId)
+  return { text: s.selo, cls: SELO_SITUACAO[s.key] }
+}
+
 async function desmarcarAula(aula: Aula) {
   try {
     const desfazer = await desmarcar(aula)
@@ -120,7 +162,7 @@ function anamneseTag(studentId: string) {
     <AppHeader />
     <PageTitle class="lg:col-span-2" :kicker="me?.current?.organization?.name" title="Painel" />
 
-    <section class="grid grid-cols-3 gap-2.5 lg:col-span-2 lg:gap-4">
+    <section class="grid grid-cols-2 gap-2.5 lg:col-span-2 lg:grid-cols-4 lg:gap-4">
       <NuxtLink to="/agenda" class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
         <span class="font-display text-[26px] font-bold">{{ aulasAtivas }}</span>
         <span class="text-xs text-muted">Aulas hoje</span>
@@ -133,6 +175,10 @@ function anamneseTag(studentId: string) {
         <span class="font-display text-[22px] leading-[39px] font-bold text-lime">{{ brl(recebidoMes, false) }}</span>
         <span class="text-xs text-muted">Recebido no mês</span>
       </NuxtLink>
+      <a href="#revisar" class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
+        <span class="font-display text-[26px] font-bold" :class="aRevisar.length ? 'text-orange' : ''">{{ aRevisar.length }}</span>
+        <span class="text-xs text-muted">Treinos a revisar</span>
+      </a>
     </section>
 
     <section class="flex flex-col gap-3 lg:col-start-1 lg:row-start-3">
@@ -215,7 +261,38 @@ function anamneseTag(studentId: string) {
       </div>
     </section>
 
-    <section class="flex flex-col gap-3 lg:col-start-1 lg:row-start-5">
+    <section id="revisar" class="flex flex-col gap-3 lg:col-start-1 lg:row-start-5">
+      <div class="flex items-center justify-between">
+        <h2 class="font-display text-lg font-semibold">Revisar treino</h2>
+        <span class="text-sm text-muted">próximos {{ AVISO_REVISAO_DIAS }} dias</span>
+      </div>
+      <p v-if="!aRevisar.length && !semTreino.length" class="rounded-[20px] bg-card p-4 text-sm text-muted">Nenhum treino para revisar agora.</p>
+      <div v-for="r in aRevisar" :key="r.id" class="flex items-center gap-3 rounded-[18px] bg-card px-3.5 py-3">
+        <NuxtLink :to="`/alunos/${r.id}/treino`" class="flex min-w-0 flex-1 items-center gap-3">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-[12px]" :class="r.s.key === 'bad' ? 'bg-[rgba(255,92,92,0.14)] text-[#FF9A9A]' : 'bg-[rgba(255,138,61,0.14)] text-orange'">
+            <AppIcon name="dumbbell" :size="18" />
+          </span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            <span class="truncate text-[15px] font-semibold">{{ r.nome }}</span>
+            <span class="truncate text-xs font-semibold" :class="r.s.key === 'bad' ? 'text-[#FF9A9A]' : 'text-[#FFB98A]'">{{ r.s.detalhe }}</span>
+          </span>
+        </NuxtLink>
+        <button type="button" class="btn-ghost min-h-9 shrink-0 text-xs" :aria-label="`Adiar a revisão de ${r.nome} em 1 semana`" @click="adiarRevisao(r.id, r.nome)">+1 sem</button>
+        <NuxtLink :to="`/alunos/${r.id}/treino`" class="flex min-h-9 shrink-0 items-center rounded-full bg-lime px-3.5 text-xs font-extrabold text-ink">Revisar</NuxtLink>
+      </div>
+      <div v-for="r in semTreino" :key="r.id" class="flex items-center gap-3 rounded-[18px] bg-card px-3.5 py-3">
+        <NuxtLink :to="`/alunos/${r.id}/treino`" class="flex min-w-0 flex-1 items-center gap-3">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-raised text-muted"><AppIcon name="dumbbell" :size="18" /></span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            <span class="truncate text-[15px] font-semibold">{{ r.nome }}</span>
+            <span class="truncate text-xs text-muted">Ainda sem treino · anamnese pronta</span>
+          </span>
+        </NuxtLink>
+        <NuxtLink :to="`/alunos/${r.id}/treino`" class="flex min-h-9 shrink-0 items-center rounded-full bg-lime px-3.5 text-xs font-extrabold text-ink">Montar</NuxtLink>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-3 lg:col-start-1 lg:row-start-6">
       <div class="flex items-center justify-between">
         <h2 class="font-display text-lg font-semibold">Alunos</h2>
         <button type="button" class="btn-ghost" @click="showInvite = true">
@@ -242,7 +319,9 @@ function anamneseTag(studentId: string) {
               {{ linksOf(s.user_id).map((l) => firstName(nameOf(l.professional_id))).join(' + ') || 'Sem profissional' }}
             </span>
           </div>
-          <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold" :class="anamneseTag(s.user_id).cls">{{ anamneseTag(s.user_id).text }}</span>
+          <span class="flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold" :class="seloAluno(s.user_id).cls">
+            <AppIcon v-if="anamnesePronta(s.user_id)" name="dumbbell" :size="12" />{{ seloAluno(s.user_id).text }}
+          </span>
         </NuxtLink>
         <div v-if="isAdmin && missingNutris(s.user_id).length" class="flex flex-wrap gap-2">
           <button
@@ -258,7 +337,7 @@ function anamneseTag(studentId: string) {
       </div>
     </section>
 
-    <div class="flex flex-col gap-[22px] lg:col-start-2 lg:row-span-3 lg:row-start-3">
+    <div class="flex flex-col gap-[22px] lg:col-start-2 lg:row-span-4 lg:row-start-3">
       <section class="flex flex-col gap-4 rounded-[26px] border border-violet-line bg-violet-deep p-5">
         <span class="flex items-center gap-1.5 text-xs font-bold tracking-[.08em] text-violet-soft uppercase">
           <AppIcon name="sparkle" :size="16" /> Agente

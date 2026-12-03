@@ -29,6 +29,16 @@ const { data: lastDone } = await useAsyncData(`ultimo-treino-${kind}`, async () 
     .order('started_at', { ascending: false }).limit(1).maybeSingle()
   return data?.day_index ?? null
 })
+/** "A Camila revisa seu treino em 31/12. Até lá, é só seguir." */
+const fraseRevisao = computed(() => {
+  const p = plan.value
+  if (!p?.review_on) return ''
+  const quem = p.published_by_name?.split(' ')[0] || 'Seu personal'
+  return diferencaDias(p.review_on, hojeIso()) < 0
+    ? `${quem} está preparando a próxima fase do seu treino. Continue com este até lá.`
+    : `${quem} revisa seu treino em ${dataCurta(p.review_on)}. Até lá, é só seguir.`
+})
+
 const suggested = computed(() => {
   const dias = (plan.value?.content as unknown as Treino | undefined)?.dias.length ?? 0
   return lastDone.value === null || lastDone.value === undefined || !dias ? 0 : (lastDone.value + 1) % dias
@@ -48,6 +58,10 @@ const suggested = computed(() => {
       <p class="text-xs text-faint">
         Aprovado por {{ plan.published_by_name || 'seu profissional' }} em {{ new Date(plan.published_at).toLocaleDateString('pt-BR') }}
       </p>
+      <section v-if="kind === 'treino' && plan.review_on" class="flex flex-col gap-3 rounded-[22px] bg-card p-4">
+        <SemanasTreino :starts-on="plan.starts_on" :review-on="plan.review_on" />
+        <p class="text-sm leading-snug">{{ fraseRevisao }}</p>
+      </section>
       <PlanoTreino v-if="kind === 'treino'" :treino="plan.content as unknown as Treino" startable :suggested="suggested" />
       <PlanoDieta v-else :dieta="plan.content as unknown as Dieta" />
     </template>

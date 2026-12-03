@@ -41,6 +41,12 @@ const { data: plans } = await useAsyncData('aluno-planos', async () => {
   return data ?? []
 })
 const hasPlan = (k: PlanKind) => (plans.value ?? []).some((p) => p.kind === k)
+/** "Semana 2 de 4" no cartão do treino, quando o personal marcou a revisão. */
+const semanaTreino = computed(() => {
+  const p = (plans.value ?? []).find((x) => x.kind === 'treino')
+  const s = semanasDoPlano(p?.starts_on ?? null, p?.review_on ?? null)
+  return s?.comecou ? `Semana ${s.atual} de ${s.total}` : null
+})
 
 // Próximo treino: o dia seguinte ao último concluído (A → B → C → A…), ou um
 // treino começado e não terminado nas últimas 12 h.
@@ -133,7 +139,7 @@ const today = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'nu
         </span>
         <span class="flex flex-col gap-0.5">
           <span class="text-[15px] font-semibold">{{ k === 'treino' ? 'Seu treino' : 'Sua dieta' }}</span>
-          <span class="text-[13px] text-muted">{{ hasPlan(k) ? 'Abrir' : 'Em preparo' }}</span>
+          <span class="text-[13px] text-muted">{{ hasPlan(k) ? (k === 'treino' && semanaTreino) || 'Abrir' : 'Em preparo' }}</span>
         </span>
       </NuxtLink>
     </section>

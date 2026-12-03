@@ -70,6 +70,17 @@ Treinos prontos para o personal não montar do zero.
 - Os 8 modelos da plataforma são criados pela migração (gerada por `scripts/modelos_iniciais.py`). Os exercícios são ligados ao catálogo pelo nome quando o modelo é usado.
 - Permissões: modelos da plataforma, todos os profissionais veem e só o dono da plataforma cria; modelos da assessoria, só os profissionais dela veem. Usar um modelo passa por `apply_template`, que confere se a pessoa pode montar o treino daquele aluno. Tabela: `plan_templates`; coluna nova `plans.template_id`.
 
+## Revisão do treino
+
+O treino aprovado tem validade, para o personal lembrar de trocar na hora certa.
+
+- **Aprovar e enviar** (treino) abre uma janela com **Começa** (hoje ou segunda) e **Revisar em** 3, 4, 6 ou 8 semanas (4 marcado, ou o mesmo prazo da vez anterior). A dieta continua aprovando direto.
+- **Painel:** o número **Treinos a revisar** e o bloco **Revisar treino**, com quem passou da data ou revisa nos próximos 7 dias (**+1 sem** adia, com Desfazer) e quem tem anamnese pronta e ainda não tem treino. Na lista de alunos, o selo mostra a situação do treino (Em dia, Revisar em X dias, Revisar, Sem treino).
+- **Página do treino:** cartão **Treino atual** com "Semana X de Y", a data da revisão, **Mais 1 semana** e o resumo do ciclo (treinos feitos, cargas que subiram e paradas, tirados dos treinos registrados). **Preparar treino novo** pede à IA a próxima fase com esse resumo; **Revisar agora** escreve o mesmo pedido no "Pedir à IA" para editar antes.
+- **Aluno:** vê "Semana X de Y" e "Fulano revisa seu treino em dd/mm".
+- Planos aprovados antes desta versão ficam **sem data** até a próxima aprovação.
+- Banco: colunas `plans.starts_on` e `plans.review_on`; `approve_plan(student, k, starts, review)` (as datas são opcionais); `my_plans()` devolve as duas datas. Quem gerencia o plano só pode mudar `review_on` pelo app.
+
 ## Dono da plataforma
 
 - Quem está na tabela `platform_admins` (por e-mail) vê o painel `/admin` com todas as assessorias e pessoas. Por enquanto é só leitura.
