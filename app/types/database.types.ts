@@ -233,6 +233,46 @@ export type Database = {
         Update: { enabled?: boolean; custom_name?: string | null; video_url?: string | null }
         Relationships: []
       }
+      exercise_swaps: {
+        Row: {
+          id: string
+          organization_id: string
+          coach_id: string
+          student_id: string
+          from_name: string
+          to_name: string
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          coach_id: string
+          student_id: string
+          from_name: string
+          to_name: string
+        }
+        Update: never
+        Relationships: []
+      }
+      agent_rules: {
+        Row: {
+          id: string
+          user_id: string
+          kind: PlanKindDb
+          from_name: string
+          to_name: string
+          status: 'ativa' | 'desligada' | 'recusada'
+          created_at: string
+        }
+        Insert: {
+          user_id: string
+          kind?: PlanKindDb
+          from_name: string
+          to_name: string
+          status?: 'ativa' | 'desligada' | 'recusada'
+        }
+        Update: { status?: 'ativa' | 'desligada' | 'recusada' }
+        Relationships: []
+      }
       agent_instructions: {
         Row: { user_id: string; kind: PlanKindDb; instructions: string; updated_at: string }
         Insert: { user_id: string; kind: PlanKindDb; instructions?: string }
@@ -503,6 +543,12 @@ export type Database = {
           starts_on: string | null
           /** Quando revisar o plano aprovado ('AAAA-MM-DD'). */
           review_on: string | null
+          /** O rascunho veio do treino deste aluno (base parecida). */
+          base_student_id: string | null
+          /** O rascunho como saiu da IA, do modelo ou da base (para achar as trocas do personal). */
+          draft_origin: Json | null
+          /** Mudanças que a IA fez no último ajuste (MudancaAplicada[]). */
+          agent_changes: Json | null
           created_at: string
         }
         Insert: {
@@ -514,6 +560,9 @@ export type Database = {
           draft_updated_at?: string | null
           draft_updated_by?: string | null
           template_id?: string | null
+          base_student_id?: string | null
+          draft_origin?: Json | null
+          agent_changes?: Json | null
         }
         Update: {
           draft?: Json | null
@@ -522,6 +571,9 @@ export type Database = {
           draft_updated_by?: string | null
           template_id?: string | null
           review_on?: string | null
+          base_student_id?: string | null
+          draft_origin?: Json | null
+          agent_changes?: Json | null
         }
         Relationships: [
           {
@@ -600,6 +652,20 @@ export type Database = {
       can_instruct: {
         Args: { k: PlanKindDb }
         Returns: boolean
+      }
+      treinos_parecidos: {
+        Args: { student: string }
+        Returns: {
+          student_id: string
+          full_name: string
+          content: Json
+          published_at: string
+          goal: string | null
+          experience: string | null
+          training_days: number | null
+          training_place: string | null
+          session_minutes: number | null
+        }[]
       }
       apply_template: {
         Args: { template: string; student: string }

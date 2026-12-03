@@ -40,6 +40,8 @@ Fase 1 perfis e convites; anamnese; planos com o agente; catálogo de exercício
 
 ## Em andamento
 
+- **Treino parecido como base** (branch `treino-parecido`, migração `20261205000000_treino_parecido.sql`): sugestão de treino aprovado parecido no treino vazio, `BasesSheet`, IA devolvendo só as mudanças (`operacao: 'mudancas'`, `MudancasIA` com Desfazer), registro das trocas na aprovação, pergunta de troca repetida (`TrocaRepetidaCard`) e regras no Agente. Falta: rodar a migração no SQL Editor, merge e testar logado.
+
 - **Logo do app** (branch `logo-do-app`): componente `AppLogo`, favicon, ícones do iPhone e do Android, `manifest.webmanifest` e a logo no menu lateral, no login e na tela de entrada. Sem migração. Falta: merge e conferir o ícone no celular ("Adicionar à Tela de Início").
 - Revisão do treino (PR #16: `plans.starts_on`/`review_on`, `AprovarTreinoSheet`, `SemanasTreino`, `shared/utils/revisao.ts`, bloco "Revisar treino" no painel) e Modelos de treino (PR #15) foram publicados em 03/12; nenhum dos dois foi testado logado ainda.
 

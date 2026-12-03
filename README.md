@@ -81,6 +81,23 @@ O treino aprovado tem validade, para o personal lembrar de trocar na hora certa.
 - Planos aprovados antes desta versão ficam **sem data** até a próxima aprovação.
 - Banco: colunas `plans.starts_on` e `plans.review_on`; `approve_plan(student, k, starts, review)` (as datas são opcionais); `my_plans()` devolve as duas datas. Quem gerencia o plano só pode mudar `review_on` pelo app.
 
+## Treino parecido como base
+
+Em vez de pedir à IA um treino do zero toda vez, o personal começa de um treino que ele mesmo já aprovou para um aluno parecido.
+
+- **Treino vazio:** o cartão **Parecido com quem você já treina** mostra o mais parecido (nota de 0 a 100%), o que é igual (verde) e o que é diferente (laranja), inclusive a dor ou condição do aluno. **Ver o próximo parecido** troca a sugestão; **Ver todos** abre a lista (Todos, Seus alunos, Modelos).
+- **Usar como está** copia o treino para o rascunho, sem IA. **Usar e ajustar** copia e pede à IA **só as mudanças** para este aluno.
+- A nota é calculada no app, sem IA: objetivo (peso maior), nível, dias por semana, local e tempo por treino. Só aparece a partir de 70%; objetivo diferente nunca passa. Entram os treinos aprovados pelo próprio personal (de alunos que continuam na assessoria) e os modelos.
+- **Ajuste por mudanças:** a IA devolve só o que muda (trocar, remover, adicionar ou ajustar um exercício, com o motivo), e o servidor aplica no treino. A resposta fica de 1 a 2 mil tokens em vez de uns 8 mil. O cartão **A IA ajustou N coisas** mostra cada mudança com **Desfazer**/**Refazer**. Vale também para **Ajustar este treino** e **Adaptar modelo**. **Preparar treino novo** (revisão) continua reescrevendo o treino inteiro.
+- O rascunho mostra **Base: treino de Fulano**. O aluno nunca vê de onde veio a base.
+
+### Aprender com as trocas
+
+- Na aprovação, o app compara o rascunho como saiu da IA, do modelo ou da base com o treino enviado. Exercício trocado no mesmo lugar do mesmo dia é registrado (`exercise_swaps`).
+- Se a mesma troca aparece no treino de **3 alunos ou mais nos últimos 90 dias**, a tela pergunta uma vez: **Sim, sempre usar X** vira uma regra; **Foi caso a caso** faz o app não perguntar mais; **Agora não** só fecha.
+- Em **Agente**, o bloco **Aprendido com suas trocas** lista as regras, com liga/desliga e **Apagar** (com Desfazer). A IA recebe as regras ligadas junto com as instruções, em todo treino desse personal. Ninguém mais vê.
+- Banco: colunas `plans.base_student_id`, `plans.draft_origin` e `plans.agent_changes`; RPC `treinos_parecidos(student)`; tabelas `exercise_swaps` e `agent_rules`. Código: `shared/utils/parecido.ts`, `aplicarMudancas`/`alternarMudanca`/`trocasFeitas` em `shared/utils/planos.ts`, `gerarMudancas` em `server/utils/agente.ts`.
+
 ## Dono da plataforma
 
 - Quem está na tabela `platform_admins` (por e-mail) vê o painel `/admin` com todas as assessorias e pessoas. Por enquanto é só leitura.

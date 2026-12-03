@@ -20,7 +20,7 @@ const orgId = me.value!.current!.organization_id
 const { data, refresh } = await useAsyncData(`plano-${studentId}-${kind}`, async () => {
   const [profile, anamnese, plan, canManage] = await Promise.all([
     supabase.from('profiles').select('full_name').eq('id', studentId).maybeSingle(),
-    supabase.from('anamneses').select('submitted_at, goal, experience, training_days, training_place').eq('student_id', studentId).maybeSingle(),
+    supabase.from('anamneses').select('submitted_at, goal, experience, training_days, training_place, session_minutes, pain, conditions').eq('student_id', studentId).maybeSingle(),
     supabase.from('plans').select('*').eq('student_id', studentId).eq('kind', kind).maybeSingle(),
     supabase.rpc('can_manage_plan', { org: orgId, student: studentId, k: kind }),
   ])
@@ -28,6 +28,10 @@ const { data, refresh } = await useAsyncData(`plano-${studentId}-${kind}`, async
   // De qual modelo o rascunho veio (o nome pode ter mudado ou o modelo ter sido apagado).
   const modelo = plan.data?.template_id
     ? (await supabase.from('plan_templates').select('name').eq('id', plan.data.template_id).maybeSingle()).data
+    : null
+  // Rascunho que veio do treino de outro aluno (só o personal vê o nome).
+  const base = plan.data?.base_student_id
+    ? (await supabase.from('profiles').select('full_name').eq('id', plan.data.base_student_id).maybeSingle()).data
     : null
   // Treinos concluídos desde o início do treino aprovado (para o resumo da revisão).
   const logsCiclo = kind === 'treino' && plan.data?.published && plan.data.starts_on
@@ -41,7 +45,13 @@ const { data, refresh } = await useAsyncData(`plano-${studentId}-${kind}`, async
     perfil: a?.submitted_at
       ? { goal: a.goal, experience: a.experience, training_days: a.training_days, training_place: a.training_place } as PerfilAluno
       : null,
+    perfilParecido: a?.submitted_at
+      ? { goal: a.goal, experience: a.experience, training_days: a.training_days, training_place: a.training_place, session_minutes: a.session_minutes } as PerfilParecido
+      : null,
+    /** Dor ou condição que a base parecida não leva em conta. */
+    cuidado: (a?.pain?.trim() || a?.conditions?.trim() || '').slice(0, 90) || null,
     modeloNome: modelo?.name ?? null,
+    baseNome: base?.full_name ?? null,
     plan: plan.data,
     logsCiclo: logsCiclo as unknown as { exercises: ExercicioFeito[]; started_at: string }[],
     canManage: canManage.data === true,
@@ -112,7 +122,9 @@ const generating = ref(false)
 /** Pedido só para este aluno, enviado ao agente junto com as instruções gerais. */
 const extra = ref('')
 /** O que o agente está fazendo agora (para o texto de espera). */
-const operacao = ref<'criar' | 'atualizar'>('criar')
+const operacao = ref<'criar' | 'atualizar' | 'mudancas'>('criar')
+/** Treino: o que a IA mudou no último ajuste (para mostrar e desfazer). */
+const mudancas = ref<MudancaAplicada[] | null>((data.value?.plan?.agent_changes as unknown as MudancaAplicada[] | null) ?? null)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -122,12 +134,13 @@ const owner = kind === 'treino' ? 'personal' : 'nutricionista'
 
 /**
  * criar: a IA monta do zero a partir da anamnese.
- * atualizar: a IA parte do plano atual e muda só o que o pedido diz.
+ * atualizar: a IA parte do plano atual e reescreve o plano com o que o pedido diz.
+ * mudancas (treino): a IA devolve só o que muda, com o motivo. Mais barato.
  */
-async function generate(op: 'criar' | 'atualizar' = 'criar') {
+async function generate(op: 'criar' | 'atualizar' | 'mudancas' = 'criar') {
   error.value = ''
   notice.value = ''
-  if (op === 'atualizar') {
+  if (op !== 'criar') {
     if (!extra.value.trim()) {
       error.value = 'Escreva o que a IA deve ajustar.'
       return
@@ -140,15 +153,20 @@ async function generate(op: 'criar' | 'atualizar' = 'criar') {
   operacao.value = op
   generating.value = true
   try {
-    const res = await $fetch<{ draft: PlanContent }>('/api/planos/gerar', {
+    const res = await $fetch<{ draft: PlanContent; mudancas: MudancaAplicada[] | null }>('/api/planos/gerar', {
       method: 'POST',
       body: { studentId, kind, operacao: op, extra: extra.value.trim() || undefined },
     })
     draft.value = clone(res.draft)
     saved.value = JSON.stringify(draft.value)
+    mudancas.value = res.mudancas
     await refresh()
     extra.value = ''
-    notice.value = op === 'atualizar'
+    if (op === 'mudancas' && !res.mudancas?.length) {
+      notice.value = 'A IA não viu nada para mudar. Confira e aprove.'
+      return
+    }
+    notice.value = op !== 'criar'
       ? 'Ajuste pronto. Confira as mudanças e aprove para o aluno receber.'
       : 'Rascunho pronto. Revise, ajuste o que precisar e aprove.'
   } catch (e: unknown) {
@@ -169,7 +187,7 @@ const catalogo = useCatalogo(orgId)
  * Copia o modelo para o rascunho (no banco, pela RPC), liga os exercícios ao
  * catálogo pelo nome e, se pedido, chama a IA para adaptar à anamnese.
  */
-async function usarModelo(m: Modelo, adaptar: boolean) {
+async function usarModelo(m: Modelo, adaptar: boolean, pedido?: string) {
   mostrarModelos.value = false
   error.value = ''
   notice.value = ''
@@ -183,12 +201,12 @@ async function usarModelo(m: Modelo, adaptar: boolean) {
   const itens = await catalogo.load().catch(() => [])
   draft.value = ligarAoCatalogo(clone(content as unknown as Treino), itens ?? [])
   saved.value = JSON.stringify(content)
-  await refresh()
-  // Grava os ids do catálogo encontrados (o rascunho muda só se algum bateu).
-  if (dirty.value && !(await save())) return
+  mudancas.value = null
+  // Grava os ids do catálogo encontrados e a origem do rascunho (para achar as trocas na aprovação).
+  if (!(await save({ origem: true, base: null }))) return
   if (adaptar && data.value?.anamneseSent) {
-    extra.value = pedidoAdaptarModelo(m.name, firstName.value)
-    await generate('atualizar')
+    extra.value = pedido ?? pedidoAdaptarModelo(m.name, firstName.value)
+    await generate('mudancas')
   } else {
     notice.value = `Modelo "${m.name}" aplicado. Ajuste o que precisar e aprove.`
   }
@@ -196,6 +214,83 @@ async function usarModelo(m: Modelo, adaptar: boolean) {
 
 function startBlank() {
   draft.value = kind === 'treino' ? emptyTreino() : emptyDieta()
+  mudancas.value = null
+}
+
+// Treino parecido como base: treinos que este personal já aprovou para alunos
+// parecidos e os modelos, com a nota de parecido calculada aqui (sem IA).
+const bases = ref<BaseParecida[]>([])
+const mostrarBases = ref(false)
+const cartaoBase = ref<{ mostrar: (b: BaseParecida) => void } | null>(null)
+
+async function carregarBases() {
+  const alvo = data.value?.perfilParecido
+  if (kind !== 'treino' || !data.value?.canManage || !alvo) return
+  const [alunos, modelos] = await Promise.all([
+    supabase.rpc('treinos_parecidos', { student: studentId }),
+    supabase.from('plan_templates')
+      .select('id, organization_id, name, description, goal, experience, days_per_week, place, content, times_used, created_by')
+      .eq('kind', 'treino').or(`organization_id.is.null,organization_id.eq.${orgId}`),
+  ])
+  const lista: BaseParecida[] = []
+  for (const r of alunos.data ?? []) {
+    const n = notaParecido(alvo, {
+      goal: r.goal as Objetivo | null, experience: r.experience as Nivel | null, training_days: r.training_days,
+      training_place: r.training_place as Local | null, session_minutes: r.session_minutes,
+    })
+    if (!n || n.nota < NOTA_MINIMA_PARECIDO) continue
+    const quando = new Date(r.published_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+    lista.push({ tipo: 'aluno', id: r.student_id, titulo: `Treino de ${r.full_name}`, origem: `Aprovado por você em ${quando}`, treino: r.content as unknown as Treino, ...n })
+  }
+  for (const m of (modelos.data ?? []) as unknown as Modelo[]) {
+    const n = notaParecido(alvo, perfilDoModelo(m))
+    if (!n || n.nota < NOTA_MINIMA_PARECIDO) continue
+    lista.push({ tipo: 'modelo', id: m.id, titulo: `Modelo: ${m.name}`, origem: m.organization_id ? 'Modelo da sua assessoria' : 'Modelo Eu Fitness', treino: m.content, modelo: m, ...n })
+  }
+  // No empate, o treino do próprio personal vem antes do modelo: é o jeito dele.
+  bases.value = lista.sort((x, y) => y.nota - x.nota || (x.tipo === 'aluno' ? -1 : 1)).slice(0, 20)
+}
+onMounted(() => {
+  if (!draft.value) carregarBases()
+})
+
+function escolherBase(b: BaseParecida) {
+  mostrarBases.value = false
+  cartaoBase.value?.mostrar(b)
+}
+
+/** Copia a base para o rascunho e, se pedido, pede à IA só as mudanças para este aluno. */
+async function usarBase(b: BaseParecida, ajustar: boolean) {
+  if (b.tipo === 'modelo' && b.modelo) return usarModelo(b.modelo, ajustar, pedidoAjustarBase(b, firstName.value))
+  error.value = ''
+  notice.value = ''
+  const conteudo = clone(b.treino)
+  conteudo.alertas_para_profissional = []
+  const itens = await catalogo.load().catch(() => [])
+  draft.value = ligarAoCatalogo(conteudo, itens ?? [])
+  mudancas.value = null
+  if (!(await save({ origem: true, base: b.id }))) return
+  if (ajustar) {
+    extra.value = pedidoAjustarBase(b, firstName.value)
+    await generate('mudancas')
+  } else {
+    notice.value = 'Treino aplicado como base. Ajuste o que precisar e aprove.'
+  }
+}
+
+/** Desfaz ou refaz uma mudança da IA e salva. */
+async function alternarUma(k: number) {
+  const lista = mudancas.value
+  const m = lista?.[k]
+  if (!lista || !m || !draft.value) return
+  const t = clone(draft.value) as Treino
+  if (!alternarMudanca(t, m, !!m.desfeita)) {
+    avisar('Este exercício já foi mudado à mão. Ajuste direto no treino.')
+    return
+  }
+  draft.value = t
+  mudancas.value = lista.map((x, i) => (i === k ? { ...x, desfeita: !x.desfeita } : x))
+  await save()
 }
 
 /** Confere o formato e limpa linhas vazias antes de salvar. */
@@ -215,7 +310,11 @@ function cleaned(): PlanContent | null {
   return ok.data
 }
 
-async function save() {
+/**
+ * Salva o rascunho. origem: o rascunho acabou de sair do modelo ou da base (vira
+ * a referência para achar as trocas na aprovação). base: aluno de onde veio.
+ */
+async function save(opcoes: { origem?: boolean; base?: string | null } = {}) {
   error.value = ''
   notice.value = ''
   const content = cleaned()
@@ -225,6 +324,9 @@ async function save() {
     draft: content as unknown as Json,
     draft_updated_at: new Date().toISOString(),
     draft_updated_by: user.value!.sub,
+    ...(kind === 'treino' ? { agent_changes: mudancas.value as unknown as Json } : {}),
+    ...(opcoes.origem ? { draft_origin: content as unknown as Json, draft_by_agent: false } : {}),
+    ...(opcoes.base !== undefined ? { base_student_id: opcoes.base, ...(opcoes.base ? { template_id: null } : {}) } : {}),
   }
   const { error: e } = data.value?.plan
     ? await supabase.from('plans').update(fields).eq('student_id', studentId).eq('kind', kind)
@@ -249,6 +351,8 @@ function pedirAprovacao() {
 }
 
 async function approve(inicio?: string, revisaoEm?: string) {
+  // O rascunho como saiu da IA, do modelo ou da base, antes das edições do personal.
+  const origem = (data.value?.plan?.draft_origin ?? null) as unknown as Treino | null
   if (!(await save())) {
     mostrarAprovar.value = false
     return
@@ -261,8 +365,63 @@ async function approve(inicio?: string, revisaoEm?: string) {
     error.value = friendlyError(e)
     return
   }
+  if (kind === 'treino' && origem) await registrarTrocas(origem, draft.value as Treino)
   await refresh()
   notice.value = `Enviado! ${firstName.value} já pode ver o ${kind === 'treino' ? 'treino' : 'plano alimentar'} no app.${revisaoEm ? ` Revisão em ${dataCurta(revisaoEm)}.` : ''}`
+}
+
+// Aprender com as trocas: o que o personal trocou entre a origem e o enviado.
+const padrao = ref<{ de: string; para: string; alunos: string[] } | null>(null)
+const chaveTroca = (de: string, para: string) => `${chaveNome(de)}→${chaveNome(para)}`
+
+async function registrarTrocas(origem: Treino, enviado: Treino) {
+  const trocas = trocasFeitas(origem, enviado)
+  // A próxima aprovação compara com o que foi enviado agora (não conta a mesma troca duas vezes).
+  await supabase.from('plans').update({ draft_origin: enviado as unknown as Json }).eq('student_id', studentId).eq('kind', kind)
+  if (!trocas.length) return
+  const { error: e } = await supabase.from('exercise_swaps').insert(trocas.map((t) => ({
+    organization_id: data.value?.plan?.organization_id ?? orgId, coach_id: user.value!.sub, student_id: studentId, from_name: t.de, to_name: t.para,
+  })))
+  if (!e) await procurarPadrao(trocas)
+}
+
+/** A mesma troca no treino de 3 alunos ou mais (últimos 90 dias) e ainda sem resposta vira pergunta. */
+async function procurarPadrao(feitas: { de: string; para: string }[]) {
+  const desde = new Date(Date.now() - 90 * 86_400_000).toISOString()
+  const [trocas, regras] = await Promise.all([
+    supabase.from('exercise_swaps').select('student_id, from_name, to_name')
+      .eq('coach_id', user.value!.sub).gte('created_at', desde).order('created_at', { ascending: false }).limit(500),
+    supabase.from('agent_rules').select('from_name, to_name').eq('user_id', user.value!.sub).eq('kind', 'treino'),
+  ])
+  const respondidas = new Set((regras.data ?? []).map((r) => chaveTroca(r.from_name, r.to_name)))
+  const agora = new Set(feitas.map((t) => chaveTroca(t.de, t.para)))
+  const grupos = new Map<string, { de: string; para: string; alunos: Set<string> }>()
+  for (const t of trocas.data ?? []) {
+    const k = chaveTroca(t.from_name, t.to_name)
+    if (!agora.has(k) || respondidas.has(k)) continue
+    const g = grupos.get(k) ?? { de: t.from_name, para: t.to_name, alunos: new Set<string>() }
+    g.alunos.add(t.student_id)
+    grupos.set(k, g)
+  }
+  const melhor = [...grupos.values()].filter((g) => g.alunos.size >= 3).sort((x, y) => y.alunos.size - x.alunos.size)[0]
+  if (!melhor) return
+  const { data: perfis } = await supabase.from('profiles').select('id, full_name').in('id', [...melhor.alunos].slice(0, 8))
+  padrao.value = { de: melhor.de, para: melhor.para, alunos: (perfis ?? []).map((p) => p.full_name.split(' ')[0] ?? p.full_name) }
+}
+
+async function responderPadrao(status: 'ativa' | 'recusada') {
+  const p = padrao.value
+  if (!p) return
+  busy.value = true
+  const { data: regra, error: e } = await supabase.from('agent_rules')
+    .insert({ user_id: user.value!.sub, kind: 'treino', from_name: p.de, to_name: p.para, status }).select('id').single()
+  busy.value = false
+  if (e || !regra) return avisar(e ? friendlyError(e) : 'Não deu para salvar. Tente de novo.')
+  padrao.value = null
+  avisar(status === 'ativa' ? 'Adicionado às suas instruções do agente' : 'Não vamos perguntar sobre essa troca de novo', async () => {
+    await supabase.from('agent_rules').delete().eq('id', regra.id)
+    padrao.value = p
+  })
 }
 
 onBeforeRouteLeave(() => {
@@ -286,6 +445,17 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
           <h1 class="font-display text-xl font-semibold">{{ planLabel[kind] }}</h1>
         </div>
       </div>
+
+      <TrocaRepetidaCard
+        v-if="padrao"
+        :de="padrao.de"
+        :para="padrao.para"
+        :alunos="padrao.alunos"
+        :busy="busy"
+        @sim="responderPadrao('ativa')"
+        @caso-a-caso="responderPadrao('recusada')"
+        @agora-nao="padrao = null"
+      />
 
       <!-- Validade do treino aprovado e o que fazer na revisão. -->
       <section
@@ -353,14 +523,25 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
           </div>
         </div>
 
-        <section v-else-if="!draft || generating" class="flex flex-col gap-4 rounded-[26px] border border-violet-line bg-violet-deep p-5">
+        <template v-else-if="!draft || generating">
+        <BaseParecidaCard
+          v-if="!generating && bases.length"
+          ref="cartaoBase"
+          :bases="bases"
+          :primeiro-nome="firstName"
+          :cuidado="data.cuidado"
+          :busy="busy"
+          @usar="usarBase"
+          @ver-todos="mostrarBases = true"
+        />
+        <section class="flex flex-col gap-4 rounded-[26px] border border-violet-line bg-violet-deep p-5">
           <span class="flex items-center gap-1.5 text-xs font-bold tracking-[.08em] text-violet-soft uppercase">
             <AppIcon name="sparkle" :size="16" /> Agente
           </span>
           <template v-if="generating">
             <div class="flex items-center gap-3">
               <div class="size-7 shrink-0 animate-spin rounded-full border-4 border-raised border-t-violet" />
-              <p class="font-display text-lg leading-tight font-semibold">{{ operacao === 'atualizar' ? 'Ajustando' : 'Montando' }} o {{ kind === 'treino' ? 'treino' : 'plano alimentar' }} de {{ firstName }}…</p>
+              <p class="font-display text-lg leading-tight font-semibold">{{ operacao !== 'criar' ? 'Ajustando' : 'Montando' }} o {{ kind === 'treino' ? 'treino' : 'plano alimentar' }} de {{ firstName }}…</p>
             </div>
             <p class="text-sm text-muted">Leva de 30 segundos a 2 minutos. Não feche esta tela.</p>
           </template>
@@ -385,6 +566,7 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
             </button>
           </template>
         </section>
+        </template>
 
         <template v-if="draft && !generating">
           <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -394,6 +576,9 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
             <span v-if="data.modeloNome" class="rounded-full border border-line px-2.5 py-1 font-semibold text-muted">
               Do modelo {{ data.modeloNome }}
             </span>
+            <span v-else-if="data.baseNome" class="rounded-full border border-line px-2.5 py-1 font-semibold text-muted">
+              Base: treino de {{ data.baseNome }}
+            </span>
             <span v-if="data.plan?.published_at" class="rounded-full bg-[rgba(198,244,50,0.14)] px-2.5 py-1 font-semibold text-lime">
               Enviado em {{ new Date(data.plan.published_at).toLocaleDateString('pt-BR') }}
             </span>
@@ -401,6 +586,14 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
               {{ data.plan?.published_at ? 'Alterações ainda não enviadas' : 'Ainda não enviado ao aluno' }}
             </span>
           </div>
+
+          <MudancasIA
+            v-if="kind === 'treino' && mudancas?.length"
+            :mudancas="mudancas"
+            :primeiro-nome="firstName"
+            :busy="busy"
+            @alternar="alternarUma"
+          />
 
           <section v-if="data.anamneseSent" class="flex flex-col gap-3 rounded-[22px] border border-violet-line bg-violet-deep p-4">
             <span class="flex items-center gap-1.5 text-xs font-bold tracking-[.08em] text-violet-soft uppercase">
@@ -420,13 +613,13 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
                 : 'Ex.: trocar o lanche da tarde por algo prático para levar; aumentar a proteína do café da manhã'"
             />
             <div class="flex flex-col gap-2 sm:flex-row">
-              <button type="button" class="btn-primary h-12 text-[15px] sm:w-auto sm:px-6" :disabled="!extra.trim()" @click="generate('atualizar')">
+              <button type="button" class="btn-primary h-12 text-[15px] sm:w-auto sm:px-6" :disabled="!extra.trim()" @click="generate(kind === 'treino' ? 'mudancas' : 'atualizar')">
                 <AppIcon name="sparkle" :size="18" /> Ajustar {{ kind === 'treino' ? 'este treino' : 'esta dieta' }}
               </button>
               <button type="button" class="btn-ghost h-12 justify-center px-4" @click="generate('criar')">Montar do zero</button>
             </div>
             <p class="text-xs leading-relaxed text-muted">
-              <strong class="text-text">Ajustar:</strong> a IA parte {{ kind === 'treino' ? 'do treino atual' : 'da dieta atual' }} e muda só o que você pediu.
+              <strong class="text-text">Ajustar:</strong> a IA parte {{ kind === 'treino' ? 'do treino atual e mostra cada mudança, que você pode desfazer' : 'da dieta atual e muda só o que você pediu' }}.
               <strong class="text-text">Montar do zero:</strong> ignora o que existe e cria outro a partir da anamnese (o pedido, se houver, também vale).
               Em ambos, {{ firstName }} só recebe depois que você aprovar.
             </p>
@@ -458,7 +651,7 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
       <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
       <p v-if="notice" class="text-sm text-lime" role="status">{{ notice }}</p>
       <div class="grid grid-cols-[auto_1fr] gap-2">
-        <button type="button" class="btn-ghost h-[58px] rounded-[18px] px-5" :disabled="busy || !dirty" @click="save">Salvar</button>
+        <button type="button" class="btn-ghost h-[58px] rounded-[18px] px-5" :disabled="busy || !dirty" @click="save()">Salvar</button>
         <button type="button" class="btn-primary" :disabled="busy || !pendingApproval" @click="pedirAprovacao">
           <AppIcon name="check" /> {{ busy ? 'Enviando…' : `Aprovar e enviar` }}
         </button>
@@ -475,6 +668,13 @@ const readOnlyContent = computed(() => (data.value?.plan?.published ?? data.valu
       :substitui="!!draft"
       @close="mostrarModelos = false"
       @usar="usarModelo"
+    />
+    <BasesSheet
+      v-if="mostrarBases"
+      :bases="bases"
+      :primeiro-nome="firstName"
+      @close="mostrarBases = false"
+      @escolher="escolherBase"
     />
     <AprovarTreinoSheet
       v-if="mostrarAprovar"
