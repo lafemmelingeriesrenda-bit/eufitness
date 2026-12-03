@@ -9,6 +9,8 @@
       <div class="lg:mx-auto lg:max-w-[1120px] lg:px-6 lg:pt-4">
         <slot />
       </div>
+      <AppTabBar />
     </div>
+    <AppAviso />
   </div>
 </template>

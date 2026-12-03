@@ -3,14 +3,20 @@
 const { me, signOut } = useMe()
 const route = useRoute()
 
-type Item = { to: string; label: string; icon: 'users' | 'dumbbell' | 'leaf' | 'edit' | 'shield' | 'user' | 'sparkle'; exact?: boolean }
+type Item = { to: string; label: string; icon: 'users' | 'dumbbell' | 'leaf' | 'edit' | 'shield' | 'user' | 'sparkle' | 'calendar' | 'chart'; exact?: boolean }
 
 const items = computed<Item[]>(() => {
   const role = me.value?.current?.role
   const list: Item[] = []
   if (role === 'personal' || role === 'nutri') {
     list.push({ to: roleHome[role], label: role === 'personal' ? 'Painel' : 'Seus alunos', icon: 'users' })
-    if (role === 'personal') list.push({ to: '/exercicios', label: 'Exercícios', icon: 'dumbbell' })
+    if (role === 'personal') {
+      list.push(
+        { to: '/agenda', label: 'Agenda', icon: 'calendar' },
+        { to: '/financeiro', label: 'Financeiro', icon: 'chart' },
+        { to: '/exercicios', label: 'Exercícios', icon: 'dumbbell' },
+      )
+    }
     list.push({ to: '/agente', label: 'Agente', icon: 'sparkle' })
   } else if (role === 'aluno') {
     list.push(

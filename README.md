@@ -46,6 +46,19 @@ Telas: `/login`, `/cadastro`, `/convite/[código]`, `/onboarding`, `/personal`, 
 - O app salva enquanto o aluno treina (tabela `workout_logs`). Fechar e abrir de novo em até 12 horas continua de onde parou. A próxima vez que fizer o mesmo dia, as cargas já vêm preenchidas.
 - Ao concluir, aparece o resumo (minutos, séries e dias seguidos). O personal vê os últimos treinos na ficha do aluno, com séries e volume (carga × repetições).
 
+## Gestão do personal
+
+Alunos, cobrança, agenda e financeiro, para o personal não precisar de planilha.
+
+- **Painel** (`/personal`): aulas de hoje (com WhatsApp e **Desmarcar**, que tira só a aula daquele dia, com Desfazer), **Cobrar hoje** e quem vence nos próximos 5 dias. **Cobrar** abre o WhatsApp com a mensagem pronta; **Recebi** registra o pagamento já preenchido (hoje, valor e forma do plano). A cor do aluno mostra a situação: verde em dia, laranja vence em breve, vermelho vencido.
+- **Ficha do aluno**: bloco **Plano e pagamento** com o plano (Mensal, Trimestral…), valor, barra até o vencimento, horários da semana e os pagamentos (toque para editar ou excluir).
+- **Agenda** (`/agenda`): a semana com os horários fixos de cada aluno. Dá para desmarcar um dia só, marcar **reposição** ou **aula avulsa** num dia e editar ou remover o horário fixo.
+- **Financeiro** (`/financeiro`): recebido do mês contra o previsto (atrasado e a vencer), lucro, comparação com o mês anterior até o mesmo dia, gráfico do ano, custos (custo fixo proporcional aos dias no mês atual, para não mostrar prejuízo falso) e gastos variáveis. **Exportar** baixa uma planilha CSV que abre no Excel.
+- **Ajustes da cobrança** (só o administrador, no Financeiro): chave Pix, mensagem de cobrança com `{nome}`, `{vencimento}`, `{valor}`, `{pix}` e `{meu_nome}`, custo fixo por mês e os planos com o prazo em dias (0 = avulso).
+- **Aluno**: no início vê quando o plano vence, o valor e a chave Pix para copiar, e as aulas dos próximos 7 dias, com **Não vou** para avisar o personal.
+- Regra do vencimento: último pagamento (até hoje) + dias do plano; "vence em breve" nos 5 dias antes. Pagamento com data no futuro não é aceito.
+- Permissões: o personal com vínculo ativo (ou o admin) cuida do plano, dos pagamentos e dos horários do aluno; gastos e ajustes são só do admin; o nutricionista não vê a cobrança. Tabelas: `billing_settings`, `billing_plans`, `student_billing`, `payments`, `expenses`, `schedule_slots`, `slot_exceptions`, `extra_sessions`.
+
 ## Dono da plataforma
 
 - Quem está na tabela `platform_admins` (por e-mail) vê o painel `/admin` com todas as assessorias e pessoas. Por enquanto é só leitura.

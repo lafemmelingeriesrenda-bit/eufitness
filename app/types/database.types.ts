@@ -239,6 +239,187 @@ export type Database = {
         Update: { instructions?: string }
         Relationships: []
       }
+      billing_settings: {
+        Row: {
+          organization_id: string
+          pix_key: string | null
+          charge_message: string | null
+          fixed_cost: number
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          pix_key?: string | null
+          charge_message?: string | null
+          fixed_cost?: number
+        }
+        Update: {
+          pix_key?: string | null
+          charge_message?: string | null
+          fixed_cost?: number
+        }
+        Relationships: []
+      }
+      billing_plans: {
+        Row: {
+          id: string
+          organization_id: string
+          name: string
+          days: number
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          name: string
+          days: number
+        }
+        Update: {
+          name?: string
+          days?: number
+        }
+        Relationships: []
+      }
+      student_billing: {
+        Row: {
+          organization_id: string
+          student_id: string
+          plan_id: string | null
+          amount: number
+          method: string | null
+          notes: string | null
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          student_id: string
+          plan_id?: string | null
+          amount?: number
+          method?: string | null
+          notes?: string | null
+        }
+        Update: {
+          plan_id?: string | null
+          amount?: number
+          method?: string | null
+          notes?: string | null
+        }
+        Relationships: []
+      }
+      payments: {
+        Row: {
+          id: string
+          organization_id: string
+          student_id: string | null
+          paid_on: string
+          amount: number
+          method: string | null
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          student_id: string
+          paid_on: string
+          amount: number
+          method?: string | null
+        }
+        Update: {
+          paid_on?: string
+          amount?: number
+          method?: string | null
+        }
+        Relationships: []
+      }
+      expenses: {
+        Row: {
+          id: string
+          organization_id: string
+          spent_on: string
+          description: string
+          amount: number
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          spent_on: string
+          description: string
+          amount: number
+        }
+        Update: {
+          spent_on?: string
+          description?: string
+          amount?: number
+        }
+        Relationships: []
+      }
+      schedule_slots: {
+        Row: {
+          id: string
+          organization_id: string
+          professional_id: string
+          student_id: string
+          weekday: number
+          starts_at: string
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          professional_id: string
+          student_id: string
+          weekday: number
+          starts_at: string
+        }
+        Update: {
+          weekday?: number
+          starts_at?: string
+          student_id?: string
+        }
+        Relationships: []
+      }
+      slot_exceptions: {
+        Row: {
+          slot_id: string
+          on_date: string
+          reason: string | null
+          created_by: string | null
+          created_at: string
+        }
+        Insert: {
+          slot_id: string
+          on_date: string
+          reason?: string | null
+        }
+        Update: {
+          reason?: string | null
+        }
+        Relationships: []
+      }
+      extra_sessions: {
+        Row: {
+          id: string
+          organization_id: string
+          professional_id: string
+          student_id: string
+          on_date: string
+          starts_at: string
+          kind: 'reposicao' | 'avulsa'
+          created_at: string
+        }
+        Insert: {
+          organization_id: string
+          professional_id: string
+          student_id: string
+          on_date: string
+          starts_at: string
+          kind?: 'reposicao' | 'avulsa'
+        }
+        Update: {
+          on_date?: string
+          starts_at?: string
+        }
+        Relationships: []
+      }
       workout_logs: {
         Row: {
           id: string
@@ -383,6 +564,22 @@ export type Database = {
       }
       is_platform_admin: {
         Args: Record<string, never>
+        Returns: boolean
+      }
+      my_billing: {
+        Args: Record<string, never>
+        Returns: {
+          plan_name: string | null
+          plan_days: number | null
+          amount: number
+          method: string | null
+          last_paid_on: string | null
+          pix_key: string | null
+          organization_name: string
+        }[]
+      }
+      can_manage_billing: {
+        Args: { org: string; student: string }
         Returns: boolean
       }
       admin_overview: {

@@ -3,6 +3,7 @@
 type IconName =
   | 'arrow' | 'plus' | 'users' | 'user' | 'logout' | 'copy' | 'check' | 'whatsapp' | 'sparkle' | 'leaf' | 'dumbbell'
   | 'back' | 'alert' | 'edit' | 'shield' | 'minus' | 'play' | 'info' | 'list' | 'clock' | 'flame' | 'x' | 'trophy'
+  | 'calendar' | 'chart' | 'cash' | 'settings' | 'trash' | 'download'
 defineProps<{ name: IconName; size?: number }>()
 </script>
 
@@ -45,5 +46,17 @@ defineProps<{ name: IconName; size?: number }>()
     <template v-else-if="name === 'trophy'">
       <path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8.5 20h7" />
     </template>
+    <template v-else-if="name === 'calendar'">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M8 3v4M16 3v4M3.5 10h17M8 14h2M14 14h2M8 17.5h2" />
+    </template>
+    <path v-else-if="name === 'chart'" d="M4 20V11M10 20V5M16 20v-6M21 20H3" />
+    <template v-else-if="name === 'cash'">
+      <rect x="3" y="6" width="18" height="12" rx="3" /><circle cx="12" cy="12" r="2.6" />
+    </template>
+    <template v-else-if="name === 'settings'">
+      <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </template>
+    <path v-else-if="name === 'trash'" d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />
+    <path v-else-if="name === 'download'" d="M12 4v11M7 10.5l5 5 5-5M4.5 20h15" />
   </svg>
 </template>

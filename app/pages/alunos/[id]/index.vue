@@ -126,6 +126,8 @@ const sections = computed(() => {
       </a>
     </section>
 
+    <CobrancaAluno v-if="data?.profile && me?.current?.role === 'personal'" :student-id="studentId" />
+
     <div v-if="!data?.profile" class="rounded-[20px] border border-dashed border-line p-5 text-center text-sm text-muted">
       Aluno não encontrado ou sem vínculo com você.
     </div>
