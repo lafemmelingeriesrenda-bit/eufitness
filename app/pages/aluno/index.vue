@@ -98,6 +98,8 @@ const today = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'nu
       </div>
     </section>
 
+    <MeuPlanoAluno class="lg:col-start-1" />
+
     <NuxtLink v-if="!anamnese?.submitted_at" to="/aluno/anamnese" class="btn-primary lg:col-start-1">
       {{ anamnese && anamnese.step > 1 ? `Continuar do passo ${anamnese.step}` : 'Responder anamnese' }}
       <AppIcon name="arrow" />
@@ -140,7 +142,7 @@ const today = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'nu
       <AppIcon name="edit" :size="16" /> Revisar minhas respostas
     </NuxtLink>
 
-    <section class="flex flex-col gap-3 lg:col-start-2 lg:row-span-4 lg:row-start-2">
+    <section class="flex flex-col gap-3 lg:col-start-2 lg:row-span-5 lg:row-start-2">
       <h2 class="font-display text-lg font-semibold">Sua equipe</h2>
       <div v-for="p in team ?? []" :key="p.id" class="flex items-center gap-3.5 rounded-[20px] bg-card px-3.5 py-3">
         <AppAvatar :name="p.name" :size="42" :color="p.role === 'nutri' ? '#8B7CFF' : '#C6F432'" />

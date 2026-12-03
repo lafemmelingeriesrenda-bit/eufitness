@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Database } from '~/types/database.types'
+import type { Aula } from '~/composables/useAgenda'
 
 definePageMeta({ roles: ['personal'], middleware: 'role' })
 
@@ -35,6 +36,48 @@ const { data, refresh } = await useAsyncData('painel-personal', async () => {
     anamneses: anamneses.data ?? [],
   }
 })
+
+// Gestão: aulas de hoje e quem cobrar.
+const { carregar: carregarCobranca, cobrar } = useCobranca()
+const { carregar: carregarAgenda, desmarcar, remarcar } = useAgenda()
+const { mostrar } = useAviso()
+const hoje = hojeIso()
+
+const { data: gestao, refresh: refreshGestao } = await useAsyncData('painel-gestao', async () => {
+  const [cobranca, agenda] = await Promise.all([carregarCobranca(), carregarAgenda(hoje, hoje)])
+  return { ...cobranca, aulas: agenda.aulas }
+})
+
+const alunoCobranca = (id: string) => gestao.value?.alunos.find((a) => a.id === id)
+const ativosCobranca = computed(() => (gestao.value?.alunos ?? []).filter((a) => a.status === 'ativo'))
+const aCobrar = computed(() => ativosCobranca.value.filter((a) => a.situacao.key === 'bad').sort((a, b) => (a.situacao.dias ?? -999) - (b.situacao.dias ?? -999)))
+const vencendo = computed(() => ativosCobranca.value.filter((a) => a.situacao.key === 'warn').sort((a, b) => (a.situacao.dias ?? 0) - (b.situacao.dias ?? 0)))
+const emAberto = computed(() => aCobrar.value.reduce((t, a) => t + a.valor, 0))
+const recebidoMes = computed(() => (gestao.value?.pagamentos ?? []).filter((p) => p.paid_on.slice(0, 7) === hoje.slice(0, 7)).reduce((t, p) => t + Number(p.amount), 0))
+const aulasHoje = computed(() => gestao.value?.aulas ?? [])
+const aulasAtivas = computed(() => aulasHoje.value.filter((a) => !a.desmarcada).length)
+const agora = ref(agoraHM())
+const proximaAula = computed(() => aulasHoje.value.find((a) => !a.desmarcada && a.hora >= agora.value) ?? null)
+
+const pagando = ref<ReturnType<typeof alunoCobranca> | null>(null)
+
+async function desmarcarAula(aula: Aula) {
+  try {
+    const desfazer = await desmarcar(aula)
+    await refreshGestao()
+    mostrar(`Aula das ${aula.hora} desmarcada só hoje`, async () => {
+      await desfazer()
+      await refreshGestao()
+    })
+  } catch (e) {
+    mostrar(friendlyError(e))
+  }
+}
+
+async function desfazerDesmarcar(aula: Aula) {
+  await remarcar(aula)
+  await refreshGestao()
+}
 
 const nameOf = (id: string) => data.value?.members.find((m) => m.user_id === id)?.profile?.full_name ?? ''
 const students = computed(() => (data.value?.members ?? []).filter((m) => m.role === 'aluno'))
@@ -78,30 +121,101 @@ function anamneseTag(studentId: string) {
     <PageTitle class="lg:col-span-2" :kicker="me?.current?.organization?.name" title="Painel" />
 
     <section class="grid grid-cols-3 gap-2.5 lg:col-span-2 lg:gap-4">
-      <div class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
-        <span class="font-display text-[26px] font-bold">{{ activeStudents }}</span>
-        <span class="text-xs text-muted">Alunos ativos</span>
+      <NuxtLink to="/agenda" class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
+        <span class="font-display text-[26px] font-bold">{{ aulasAtivas }}</span>
+        <span class="text-xs text-muted">Aulas hoje</span>
+      </NuxtLink>
+      <a href="#cobrar" class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
+        <span class="font-display text-[22px] leading-[39px] font-bold" :class="emAberto ? 'text-orange' : ''">{{ brl(emAberto, false) }}</span>
+        <span class="text-xs text-muted">A receber · {{ aCobrar.length }}</span>
+      </a>
+      <NuxtLink to="/financeiro" class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
+        <span class="font-display text-[22px] leading-[39px] font-bold text-lime">{{ brl(recebidoMes, false) }}</span>
+        <span class="text-xs text-muted">Recebido no mês</span>
+      </NuxtLink>
+    </section>
+
+    <section class="flex flex-col gap-3 lg:col-start-1 lg:row-start-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-display text-lg font-semibold">Aulas de hoje</h2>
+        <NuxtLink to="/agenda" class="text-sm text-muted underline-offset-4 hover:underline">Agenda</NuxtLink>
       </div>
-      <div class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
-        <span class="font-display text-[26px] font-bold text-lime">{{ nutris.length }}</span>
-        <span class="text-xs text-muted">Nutricionistas</span>
+      <div v-if="!aulasHoje.length" class="flex flex-col gap-2 rounded-[20px] border border-dashed border-line p-5 text-center">
+        <p class="font-semibold">Nenhuma aula marcada para hoje</p>
+        <p class="text-sm text-muted">Monte a semana dos seus alunos na Agenda.</p>
       </div>
-      <div class="flex flex-col gap-1.5 rounded-[20px] bg-card p-3.5">
-        <span class="font-display text-[26px] font-bold text-orange">{{ data?.invites.length ?? 0 }}</span>
-        <span class="text-xs text-muted">Convites abertos</span>
+      <div
+        v-for="aula in aulasHoje"
+        :key="aula.tipo + aula.id"
+        class="flex items-center gap-3 rounded-[18px] px-3.5 py-3"
+        :class="aula === proximaAula ? 'bg-lime text-ink' : aula.desmarcada ? 'border border-line' : 'bg-card'"
+      >
+        <span class="w-12 shrink-0 font-display text-sm font-bold" :class="aula === proximaAula ? '' : aula.desmarcada || aula.hora < agora ? 'text-faint' : ''">{{ aula.hora }}</span>
+        <NuxtLink :to="`/alunos/${aula.alunoId}`" class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span class="truncate text-[15px] font-semibold" :class="aula.desmarcada ? 'text-faint line-through' : ''">{{ nameOf(aula.alunoId) || 'Aluno' }}</span>
+          <span class="truncate text-xs" :class="aula === proximaAula ? 'font-semibold opacity-70' : 'text-muted'">
+            <template v-if="aula.desmarcada">Desmarcada hoje{{ aula.motivo ? ` · ${aula.motivo}` : '' }}</template>
+            <template v-else-if="aula === proximaAula">Próxima aula</template>
+            <template v-else-if="aula.extraKind">{{ aula.extraKind === 'reposicao' ? 'Reposição' : 'Aula avulsa' }}</template>
+            <template v-else>{{ alunoCobranca(aula.alunoId)?.situacao.detalhe ?? '' }}</template>
+          </span>
+        </NuxtLink>
+        <button v-if="aula.desmarcada" type="button" class="btn-ghost min-h-9 text-xs" @click="desfazerDesmarcar(aula)">Desfazer</button>
+        <template v-else>
+          <a
+            v-if="linkWhatsApp(alunoCobranca(aula.alunoId)?.telefone)"
+            :href="linkWhatsApp(alunoCobranca(aula.alunoId)?.telefone)!"
+            target="_blank"
+            rel="noopener"
+            :aria-label="`WhatsApp de ${nameOf(aula.alunoId)}`"
+            class="flex size-10 shrink-0 items-center justify-center rounded-full"
+            :class="aula === proximaAula ? 'bg-ink/10' : 'border border-line'"
+          >
+            <AppIcon name="whatsapp" :size="18" />
+          </a>
+          <button
+            type="button"
+            class="min-h-9 shrink-0 rounded-full px-3 text-xs font-bold"
+            :class="aula === proximaAula ? 'bg-ink/10' : 'border border-line text-muted'"
+            :aria-label="`Desmarcar só hoje a aula de ${nameOf(aula.alunoId)} às ${aula.hora}`"
+            @click="desmarcarAula(aula)"
+          >
+            Desmarcar
+          </button>
+        </template>
       </div>
     </section>
 
-    <section class="flex flex-col gap-4 rounded-[26px] border border-violet-line bg-violet-deep p-5 lg:col-start-2 lg:row-start-3">
-      <span class="flex items-center gap-1.5 text-xs font-bold tracking-[.08em] text-violet-soft uppercase">
-        <AppIcon name="sparkle" :size="16" /> Agente
-      </span>
-      <p class="font-display text-xl leading-tight font-semibold">O agente monta treino e dieta a partir da anamnese</p>
-      <p class="text-sm text-muted">Abra um aluno, toque em Treino e gere o rascunho. Você revisa o treino, o nutricionista revisa a dieta, e só então o aluno recebe.</p>
-      <NuxtLink to="/agente" class="btn-ghost self-start"><AppIcon name="edit" :size="16" /> Configurar instruções do agente</NuxtLink>
+    <section id="cobrar" class="flex flex-col gap-3 lg:col-start-1 lg:row-start-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-display text-lg font-semibold">Cobrar hoje</h2>
+        <span v-if="emAberto" class="text-sm font-bold text-orange">{{ brl(emAberto, false) }} em aberto</span>
+      </div>
+      <p v-if="!aCobrar.length" class="rounded-[20px] bg-card p-4 text-sm text-muted">Ninguém para cobrar. Tudo em dia.</p>
+      <div v-for="a in [...aCobrar, ...vencendo]" :key="a.id" class="flex items-center gap-3 rounded-[18px] bg-card px-3.5 py-3">
+        <NuxtLink :to="`/alunos/${a.id}`" class="flex min-w-0 flex-1 items-center gap-3">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-full border-2 font-display text-xs font-bold" :style="{ borderColor: COR_SITUACAO[a.situacao.key] }">
+            {{ a.nome.split(' ').slice(0, 2).map((p) => p[0]).join('').toUpperCase() }}
+          </span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            <span class="truncate text-[15px] font-semibold">{{ a.nome }}</span>
+            <span class="truncate text-xs text-muted">{{ brl(a.valor, false) }} · {{ a.situacao.detalhe }}</span>
+          </span>
+        </NuxtLink>
+        <a
+          v-if="cobrar(a, gestao?.ajustes ?? null).link"
+          :href="cobrar(a, gestao?.ajustes ?? null).link!"
+          target="_blank"
+          rel="noopener"
+          class="btn-ghost min-h-9 shrink-0 text-xs"
+        >
+          {{ a.situacao.key === 'bad' ? 'Cobrar' : 'Lembrar' }}
+        </a>
+        <button type="button" class="min-h-9 shrink-0 rounded-full bg-lime px-3.5 text-xs font-extrabold text-ink" @click="pagando = a">Recebi</button>
+      </div>
     </section>
 
-    <section class="flex flex-col gap-3 lg:col-start-1 lg:row-span-3 lg:row-start-3">
+    <section class="flex flex-col gap-3 lg:col-start-1 lg:row-start-5">
       <div class="flex items-center justify-between">
         <h2 class="font-display text-lg font-semibold">Alunos</h2>
         <button type="button" class="btn-ghost" @click="showInvite = true">
@@ -118,9 +232,12 @@ function anamneseTag(studentId: string) {
 
       <div v-for="s in students" :key="s.user_id" class="flex flex-col gap-3 rounded-[20px] bg-card px-3.5 py-3">
         <NuxtLink :to="`/alunos/${s.user_id}`" class="flex items-center gap-3.5">
-          <AppAvatar :name="s.profile?.full_name ?? ''" :size="42" color="#FF8A3D" />
+          <AppAvatar :name="s.profile?.full_name ?? ''" :size="42" :color="alunoCobranca(s.user_id) ? COR_SITUACAO[alunoCobranca(s.user_id)!.situacao.key] : '#FF8A3D'" />
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="truncate text-[15px] font-semibold">{{ s.profile?.full_name || 'Sem nome' }}</span>
+            <span v-if="alunoCobranca(s.user_id)" class="truncate text-[13px]" :style="{ color: COR_SITUACAO[alunoCobranca(s.user_id)!.situacao.key] }">
+              {{ alunoCobranca(s.user_id)!.planoNome ? `${alunoCobranca(s.user_id)!.planoNome} · ${alunoCobranca(s.user_id)!.situacao.detalhe}` : 'Sem plano de cobrança' }}
+            </span>
             <span class="truncate text-[13px] text-muted">
               {{ linksOf(s.user_id).map((l) => firstName(nameOf(l.professional_id))).join(' + ') || 'Sem profissional' }}
             </span>
@@ -141,32 +258,51 @@ function anamneseTag(studentId: string) {
       </div>
     </section>
 
-    <section class="flex flex-col gap-3 lg:col-start-2 lg:row-start-4">
-      <h2 class="font-display text-lg font-semibold">Equipe</h2>
-      <div v-for="n in nutris" :key="n.user_id" class="flex items-center gap-3.5 rounded-[20px] bg-card px-3.5 py-3">
-        <AppAvatar :name="n.profile?.full_name ?? ''" :size="42" color="#8B7CFF" />
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="truncate text-[15px] font-semibold">{{ n.profile?.full_name }}</span>
-          <span class="truncate text-[13px] text-muted">Nutricionista{{ n.registry ? ` · ${n.registry}` : '' }}</span>
-        </div>
-      </div>
-      <p v-if="!nutris.length" class="text-sm text-muted">
-        Convide seu nutricionista parceiro: ele cria e assina as dietas dos alunos.
-      </p>
-    </section>
+    <div class="flex flex-col gap-[22px] lg:col-start-2 lg:row-span-3 lg:row-start-3">
+      <section class="flex flex-col gap-4 rounded-[26px] border border-violet-line bg-violet-deep p-5">
+        <span class="flex items-center gap-1.5 text-xs font-bold tracking-[.08em] text-violet-soft uppercase">
+          <AppIcon name="sparkle" :size="16" /> Agente
+        </span>
+        <p class="font-display text-xl leading-tight font-semibold">O agente monta treino e dieta a partir da anamnese</p>
+        <p class="text-sm text-muted">Abra um aluno, toque em Treino e gere o rascunho. Você revisa o treino, o nutricionista revisa a dieta, e só então o aluno recebe.</p>
+        <NuxtLink to="/agente" class="btn-ghost self-start"><AppIcon name="edit" :size="16" /> Configurar instruções do agente</NuxtLink>
+      </section>
 
-    <section v-if="data?.invites.length" class="flex flex-col gap-3 lg:col-start-2 lg:row-start-5">
-      <h2 class="font-display text-lg font-semibold">Convites abertos</h2>
-      <div v-for="i in data.invites" :key="i.id" class="flex items-center gap-3 rounded-[20px] border border-line px-3.5 py-3">
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="truncate text-sm font-semibold">{{ i.name || 'Sem nome' }}</span>
-          <span class="text-xs text-muted">
-            {{ i.role === 'nutri' ? 'Nutricionista' : 'Aluno' }} · vence {{ new Date(i.expires_at).toLocaleDateString('pt-BR') }}
-          </span>
+      <section class="flex flex-col gap-3">
+        <h2 class="font-display text-lg font-semibold">Equipe</h2>
+        <div v-for="n in nutris" :key="n.user_id" class="flex items-center gap-3.5 rounded-[20px] bg-card px-3.5 py-3">
+          <AppAvatar :name="n.profile?.full_name ?? ''" :size="42" color="#8B7CFF" />
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="truncate text-[15px] font-semibold">{{ n.profile?.full_name }}</span>
+            <span class="truncate text-[13px] text-muted">Nutricionista{{ n.registry ? ` · ${n.registry}` : '' }}</span>
+          </div>
         </div>
-        <button type="button" class="text-xs text-muted underline-offset-4 hover:underline" @click="cancelInvite(i.id)">Cancelar</button>
-      </div>
-    </section>
+        <p v-if="!nutris.length" class="text-sm text-muted">
+          Convide seu nutricionista parceiro: ele cria e assina as dietas dos alunos.
+        </p>
+      </section>
+
+      <section v-if="data?.invites.length" class="flex flex-col gap-3">
+        <h2 class="font-display text-lg font-semibold">Convites abertos</h2>
+        <div v-for="i in data.invites" :key="i.id" class="flex items-center gap-3 rounded-[20px] border border-line px-3.5 py-3">
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span class="truncate text-sm font-semibold">{{ i.name || 'Sem nome' }}</span>
+            <span class="text-xs text-muted">
+              {{ i.role === 'nutri' ? 'Nutricionista' : 'Aluno' }} · vence {{ new Date(i.expires_at).toLocaleDateString('pt-BR') }}
+            </span>
+          </div>
+          <button type="button" class="text-xs text-muted underline-offset-4 hover:underline" @click="cancelInvite(i.id)">Cancelar</button>
+        </div>
+      </section>
+    </div>
+
+    <PagamentoSheet
+      v-if="pagando"
+      :organization-id="orgId"
+      :aluno="pagando"
+      @close="pagando = null"
+      @saved="refreshGestao()"
+    />
 
     <InviteSheet
       v-if="showInvite"
