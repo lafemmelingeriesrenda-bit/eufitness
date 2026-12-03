@@ -50,7 +50,7 @@ async function resetPassword() {
     <AppRings class="lg:hidden" />
     <div class="relative flex flex-1 flex-col gap-7 px-6 pt-[210px] pb-7 lg:pt-12">
       <div class="flex flex-col gap-3.5">
-        <span class="chip">Eu Fitness</span>
+        <span class="flex items-center gap-2"><AppLogo :size="28" /><span class="font-display text-lg font-bold tracking-tight">Eu Fitness</span></span>
         <h1 class="font-display text-[38px] leading-[1.05] font-bold tracking-tight">
           Seu corpo.<br><span class="text-lime">Seu plano.</span>
         </h1>

@@ -87,6 +87,11 @@ O treino aprovado tem validade, para o personal lembrar de trocar na hora certa.
 - O e-mail precisa estar confirmado. Quem não tem assessoria cai direto em `/admin` ao entrar; quem também é personal vê um atalho com escudo no topo do painel.
 - Para incluir outra pessoa, rode no SQL Editor: `insert into public.platform_admins (email) values ('email@exemplo.com');`
 
+## Logo e ícone
+
+- A marca é um anel de progresso limão com o ponto violeta da IA (`app/components/AppLogo.vue`; `claro` para fundo claro).
+- Ícones em `public/`: `favicon.ico` e `favicon.svg` (aba do navegador), `apple-touch-icon.png` (iPhone, "Adicionar à Tela de Início"), `icon-192.png`, `icon-512.png` e `icon-maskable-512.png` (Android), listados em `manifest.webmanifest`.
+
 ## Banco de dados
 
 O esquema está em `supabase/migrations/`. Para aplicar, abra o projeto no Supabase, vá em **SQL Editor**, cole o conteúdo de cada arquivo, na ordem, e clique em **Run**.

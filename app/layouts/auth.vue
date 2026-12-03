@@ -14,7 +14,7 @@
         <circle cx="210" cy="210" r="90" fill="none" stroke="#FF8A3D" stroke-width="28" stroke-linecap="round" stroke-dasharray="565" stroke-dashoffset="250" transform="rotate(180 210 210)" />
       </svg>
       <div class="relative flex items-center gap-2.5">
-        <span class="size-3 rounded-full bg-lime" />
+        <AppLogo :size="30" />
         <span class="font-display text-xl font-bold tracking-tight">Eu Fitness</span>
       </div>
       <div class="relative flex max-w-md flex-col gap-4">
