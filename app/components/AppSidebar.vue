@@ -48,7 +48,7 @@ const subtitle = computed(() => {
 <template>
   <aside class="sticky top-0 flex h-dvh w-[264px] shrink-0 flex-col gap-8 border-r border-line bg-deep px-4 py-6">
     <NuxtLink :to="homeFor(me)" class="flex items-center gap-2.5 px-2">
-      <span class="size-3 rounded-full bg-lime" />
+      <AppLogo :size="26" />
       <span class="font-display text-lg font-bold tracking-tight">Eu Fitness</span>
     </NuxtLink>
 
