@@ -23,7 +23,7 @@ Nuxt 4 + Vue + Tailwind 4 + TypeScript (PWA), Supabase (Postgres, Auth, RLS), Cl
 
 - `shared/utils/*` e `app/composables/*` são auto-importados (inclusive os tipos).
 - `app/types/database.types.ts` é escrito **à mão**: ao criar tabela, coluna ou RPC, atualize esse arquivo.
-- Visual escuro aprovado: fundo `ink`, acento limão `#C6F432`, violeta `#8B7CFF` para tudo que é do agente, fontes Unbounded + Inter. Tokens em `app/assets/css/main.css`. Janelas que sobem de baixo usam `BottomSheet`; avisos rápidos usam `useAviso().mostrar()`.
+- **Design system: `docs/design-system.md`** (cores, textos, espaços, componentes, logo e regras). Siga-o em toda tela nova. Resumo: visual escuro aprovado, fundo `ink`, acento limão `#C6F432`, violeta `#8B7CFF` para tudo que é do agente, fontes Unbounded + Inter. Tokens em `app/assets/css/main.css`. Janelas que sobem de baixo usam `BottomSheet`; avisos rápidos usam `useAviso().mostrar()`. A logo é o componente `AppLogo`.
 - Datas do servidor no fuso `America/Sao_Paulo` (a Vercel roda em UTC): use `hojeIso()` / `agoraHM()` de `shared/utils/gestao.ts`.
 - Textos da interface curtos, em português simples, sem jargão.
 
@@ -40,8 +40,8 @@ Fase 1 perfis e convites; anamnese; planos com o agente; catálogo de exercício
 
 ## Em andamento
 
-- **Revisão do treino** (branch `revisao-do-treino`): `plans.starts_on` e `plans.review_on`, `approve_plan` com datas opcionais, janela `AprovarTreinoSheet`, barra `SemanasTreino`, regras em `shared/utils/revisao.ts`, bloco "Revisar treino" no painel. Telas aprovadas no canvas "Eu Fitness — Revisão do treino". RLS testada (`supabase/tests/revisao_do_treino.sql`). Falta: o usuário rodar `supabase/migrations/20261204000000_revisao_do_treino.sql` no SQL Editor **antes do merge** (o app novo chama `approve_plan` com datas), fazer merge e testar logado.
-- Modelos de treino (PR #15) foi publicado em 03/12; ainda não foi testado logado.
+- **Logo do app** (branch `logo-do-app`): componente `AppLogo`, favicon, ícones do iPhone e do Android, `manifest.webmanifest` e a logo no menu lateral, no login e na tela de entrada. Sem migração. Falta: merge e conferir o ícone no celular ("Adicionar à Tela de Início").
+- Revisão do treino (PR #16: `plans.starts_on`/`review_on`, `AprovarTreinoSheet`, `SemanasTreino`, `shared/utils/revisao.ts`, bloco "Revisar treino" no painel) e Modelos de treino (PR #15) foram publicados em 03/12; nenhum dos dois foi testado logado ainda.
 
 ## Pendências conhecidas
 
