@@ -77,6 +77,33 @@ async function save() {
   notice.value = 'Salvo. Os próximos rascunhos já seguem estas instruções.'
 }
 
+// Regras aprendidas com as trocas que o personal repetiu e confirmou.
+type Regra = Database['public']['Tables']['agent_rules']['Row']
+const { mostrar: avisar } = useAviso()
+const { data: regras, refresh: recarregarRegras } = await useAsyncData('regras-agente', async () => {
+  if (kind.value !== 'treino') return [] as Regra[]
+  const { data } = await supabase.from('agent_rules').select('*')
+    .eq('user_id', user.value!.sub).eq('kind', 'treino').neq('status', 'recusada').order('created_at', { ascending: false })
+  return (data ?? []) as Regra[]
+})
+
+async function alternarRegra(r: Regra) {
+  const status = r.status === 'ativa' ? 'desligada' : 'ativa'
+  const { error: e } = await supabase.from('agent_rules').update({ status }).eq('id', r.id)
+  if (e) return avisar(friendlyError(e))
+  await recarregarRegras()
+}
+
+async function apagarRegra(r: Regra) {
+  const { error: e } = await supabase.from('agent_rules').delete().eq('id', r.id)
+  if (e) return avisar(friendlyError(e))
+  await recarregarRegras()
+  avisar('Regra apagada', async () => {
+    await supabase.from('agent_rules').insert({ user_id: r.user_id, kind: r.kind, from_name: r.from_name, to_name: r.to_name, status: r.status })
+    await recarregarRegras()
+  })
+}
+
 onBeforeRouteLeave(() => {
   if (dirty.value && !confirm('Você tem alterações não salvas. Sair mesmo assim?')) return false
 })
@@ -126,6 +153,36 @@ onBeforeRouteLeave(() => {
         <button type="button" class="btn-primary mt-1 lg:w-[260px]" :disabled="saving || !dirty" @click="save">
           <AppIcon name="check" /> {{ saving ? 'Salvando…' : 'Salvar instruções' }}
         </button>
+
+        <section v-if="regras?.length" class="mt-3 flex flex-col gap-2.5 rounded-[22px] border border-violet-line bg-violet-deep p-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="flex items-center gap-1.5 text-[13px] font-extrabold text-violet-soft">
+              <AppIcon name="sparkle" :size="14" class="text-violet" /> Aprendido com suas trocas
+            </span>
+            <span class="shrink-0 text-xs font-bold text-violet-soft">{{ regras.filter((r) => r.status === 'ativa').length }} ligadas</span>
+          </div>
+          <div v-for="r in regras" :key="r.id" class="flex flex-col gap-2 rounded-[14px] bg-ink/55 p-3" :class="r.status === 'ativa' ? '' : 'opacity-60'">
+            <div class="flex items-start justify-between gap-3">
+              <p class="text-sm leading-snug font-bold">Usar {{ r.to_name }} no lugar de {{ r.from_name }}</p>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="r.status === 'ativa'"
+                :aria-label="r.status === 'ativa' ? 'Desligar regra' : 'Ligar regra'"
+                class="relative h-7 w-[46px] shrink-0 rounded-full transition"
+                :class="r.status === 'ativa' ? 'bg-violet' : 'bg-line'"
+                @click="alternarRegra(r)"
+              >
+                <span class="absolute top-[3px] size-[22px] rounded-full bg-text transition-all" :class="r.status === 'ativa' ? 'left-[21px]' : 'left-[3px]'" />
+              </button>
+            </div>
+            <div class="flex items-center justify-between text-xs text-muted">
+              <span>Desde {{ new Date(r.created_at).toLocaleDateString('pt-BR') }}</span>
+              <button type="button" class="min-h-7 underline underline-offset-[3px]" @click="apagarRegra(r)">Apagar</button>
+            </div>
+          </div>
+          <p class="text-xs leading-snug text-violet-soft">A IA segue as regras ligadas em todo treino que você gerar. Ninguém mais vê.</p>
+        </section>
       </section>
 
       <section class="flex flex-col gap-3">

@@ -61,11 +61,15 @@ export class AgenteError extends Error {
  * opcionalmente, um pedido só para este aluno. Entram depois das regras base;
  * as regras de segurança (dores, alergias, condições) continuam valendo.
  */
-function instrucoesDoProfissional(kind: PlanKind, geral?: string | null, extra?: string | null) {
+function instrucoesDoProfissional(kind: PlanKind, geral?: string | null, extra?: string | null, regras: string[] = []) {
   const quem = kind === 'treino' ? 'personal' : 'nutricionista'
   let texto = ''
   if (geral?.trim()) {
     texto += `Instruções do ${quem} responsável (siga em todo plano dele):\n"""\n${geral.trim()}\n"""\n\n`
+  }
+  if (regras.length) {
+    // Aprendidas com as trocas que ele repetiu e confirmou (tela Agente).
+    texto += `Trocas que o ${quem} sempre faz (quando o exercício da esquerda for entrar, use o da direita, se estiver no catálogo):\n${regras.map((r) => `- ${r}`).join('\n')}\n\n`
   }
   if (extra?.trim()) {
     texto += `Pedido do ${quem} só para este aluno (tem prioridade sobre as instruções gerais):\n"""\n${extra.trim()}\n"""\n\n`
@@ -168,6 +172,8 @@ export async function gerarPlano(
   anamnese: AnamneseAnswers,
   opcoes: {
     instrucoes?: string | null
+    /** Regras aprendidas com as trocas do personal ("Usar X no lugar de Y"). */
+    regras?: string[]
     extra?: string | null
     catalogo?: ExercicioCatalogo[]
     /** Plano atual: quando vem, a operação é ATUALIZAR (ajustar), não CRIAR. */
@@ -180,11 +186,11 @@ export async function gerarPlano(
     ? [
         { texto: SYSTEM_TREINO },
         { texto: catalogoParaAgente(opcoes.catalogo ?? []).trim(), cache: true },
-        { texto: instrucoesDoProfissional(kind, opcoes.instrucoes, opcoes.atual ? null : opcoes.extra) },
+        { texto: instrucoesDoProfissional(kind, opcoes.instrucoes, opcoes.atual ? null : opcoes.extra, opcoes.regras) },
       ]
     : [
         { texto: SYSTEM_DIETA, cache: true },
-        { texto: instrucoesDoProfissional(kind, opcoes.instrucoes, opcoes.atual ? null : opcoes.extra) },
+        { texto: instrucoesDoProfissional(kind, opcoes.instrucoes, opcoes.atual ? null : opcoes.extra, opcoes.regras) },
       ]
   const anamneseJson = JSON.stringify(anamneseParaAgente(anamnese), null, 2)
   const nomePlano = kind === 'treino' ? 'treino' : 'plano alimentar'
@@ -214,4 +220,48 @@ Ajuste o ${nomePlano} atual conforme o pedido. Preserve tudo o que continua adeq
       : `Anamnese do aluno (json):\n${anamneseJson}\n\nMonte o rascunho de plano alimentar.`
   }
   return pedirJson(system, user, schema, { effort: 'medium' })
+}
+
+/**
+ * Ajusta um treino que já existe (de uma base parecida, de um modelo ou o
+ * rascunho atual) devolvendo só as mudanças. A resposta é bem menor que o
+ * treino inteiro, o que barateia o pedido, e cada mudança vem com o motivo.
+ */
+export async function gerarMudancas(
+  anamnese: AnamneseAnswers,
+  opcoes: {
+    atual: Treino
+    pedido: string
+    instrucoes?: string | null
+    regras?: string[]
+    catalogo?: ExercicioCatalogo[]
+  },
+): Promise<RespostaMudancas> {
+  const system = [
+    { texto: SYSTEM_TREINO },
+    { texto: catalogoParaAgente(opcoes.catalogo ?? []).trim(), cache: true },
+    { texto: instrucoesDoProfissional('treino', opcoes.instrucoes, null, opcoes.regras) },
+  ]
+  // Os avisos antigos saem: o agente escreve os desta versão.
+  const atual = { ...opcoes.atual, alertas_para_profissional: [] }
+  const user = `OPERAÇÃO: ATUALIZAR_TREINO (resposta só com as mudanças)
+
+Treino atual (json):
+${JSON.stringify(atual, null, 2)}
+
+Pedido do personal para este ajuste:
+"""
+${opcoes.pedido.trim()}
+"""
+
+Anamnese do aluno (json):
+${JSON.stringify(anamneseParaAgente(anamnese), null, 2)}
+
+Nesta operação o formato da resposta NÃO é o treino completo da seção 12: devolva SÓ a lista de mudanças.
+- Preserve tudo o que continua adequado; mude somente o necessário para atender ao pedido e à segurança do aluno (dores, lesões, condições, tempo de sessão, nível, local).
+- Em "dia" e "exercicio_atual" use os nomes exatamente como estão no treino atual.
+- Em "novo", escreva o exercício completo como deve ficar, com o exercicio_id e o nome do catálogo.
+- Não liste o que não muda. Se o treino já serve, devolva a lista vazia.
+- Escreva todos os textos em português do Brasil.`
+  return pedirJson(system, user, respostaMudancasSchema, { effort: 'medium', maxTokens: 8000 })
 }
